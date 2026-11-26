@@ -1,86 +1,103 @@
 """Drive the running app with a headless browser: a UI smoke test that also saves README screenshots.
 
-Needs the backend on :8000 and the frontend on :5173, plus `pip install playwright && playwright install chromium`.
+Needs the backend on :8000 and the frontend on :5173, plus `pip install playwright`. It uses
+Playwright's Chromium if installed (`playwright install chromium`), otherwise Edge or Chrome.
 
-    python -m scripts.screenshots [--event British]
+    python -m scripts.screenshots [--event British] [--out some/folder]   (default: docs/img)
 """
 from __future__ import annotations
 
 import argparse
-import re
+import json
 import sys
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Browser, Error, Playwright, sync_playwright
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "img"
-BASE = "http://127.0.0.1:5173"
+# "localhost", not 127.0.0.1: Vite listens on whatever localhost resolves to first, which is
+# the IPv6 address ::1 on many Windows machines.
+BASE = "http://localhost:5173"
 
 
-def pick_option(page: Page, label: str, contains: str | re.Pattern) -> None:
-    """Select the first option of the <select> under `label` whose text matches `contains`."""
-    caption = page.locator("span.label", has_text=re.compile(f"^{re.escape(label)}$"))
-    sel = page.locator("label", has=caption).locator("select").first
-    opt = sel.locator("option", has_text=contains).first
-    opt.wait_for(state="attached", timeout=90_000)
-    sel.select_option(value=opt.get_attribute("value"))
+def launch(pw: Playwright) -> Browser:
+    """Playwright's own Chromium, or else an installed Edge / Chrome (no download needed)."""
+    try:
+        return pw.chromium.launch()
+    except Error as first:
+        for channel in ("msedge", "chrome"):
+            try:
+                return pw.chromium.launch(channel=channel)
+            except Error:
+                continue
+        raise first
 
 
-def run(event: str, coach_driver: str) -> int:
-    OUT.mkdir(parents=True, exist_ok=True)
+def find_round(year: int, event: str) -> tuple[int, str]:
+    """Round number and circuit of the first event of `year` whose name contains `event`."""
+    with urllib.request.urlopen(f"{BASE}/api/sessions/events?year={year}", timeout=120) as r:
+        events = json.load(r)
+    ev = next(e for e in events if event.lower() in e["name"].lower())
+    return ev["round"], ev["location"]
+
+
+def run(event: str, coach_driver: str, out: Path = OUT, year: int = 2026) -> int:
+    """Each view is opened through its shareable link (settings in the URL, go=1 runs it)."""
+    out.mkdir(parents=True, exist_ok=True)
+    rnd, circuit = find_round(year, event)
     errors: list[str] = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        browser = launch(pw)
         page = browser.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=1)
         page.on("pageerror", lambda e: errors.append(f"JS error: {e}"))
+        page.on("console", lambda m: errors.append(f"console.error: {m.text}") if m.type == "error" else None)
 
         page.goto(BASE + "/")
         page.get_by_text("Tyre model:").wait_for()
-        page.screenshot(path=OUT / "screen_home.png")
+        page.wait_for_timeout(500)
+        page.screenshot(path=out / "screen_home.png")
 
-        page.goto(BASE + "/tyres")
+        page.goto(BASE + f"/tyres?circuit={urllib.parse.quote(circuit)}")
         page.get_by_text("Top strategies", exact=True).wait_for(timeout=60_000)
         page.get_by_text("Predicted degradation", exact=True).wait_for(timeout=60_000)
-        page.wait_for_timeout(800)
-        page.screenshot(path=OUT / "screen_tyres.png", full_page=True)
-        page.get_by_role("button", name="Compare with a real race").click()
-        pick_option(page, "Grand Prix", event)
-        page.get_by_role("button", name="Load race").click()
+        page.wait_for_timeout(1000)
+        page.screenshot(path=out / "screen_tyres.png", full_page=True)
+
+        page.goto(BASE + f"/tyres?circuit={urllib.parse.quote(circuit)}&tab=race&ryear={year}&rround={rnd}&go=1")
         page.get_by_text("Model plan", exact=True).wait_for(timeout=180_000)
         page.wait_for_timeout(500)
-        page.screenshot(path=OUT / "screen_race_compare.png", full_page=True)
+        page.screenshot(path=out / "screen_race_compare.png", full_page=True)
 
-        page.goto(BASE + "/coach")
-        pick_option(page, "Grand Prix", event)
-        pick_option(page, "Session", re.compile(r"^Qualifying$"))
-        pick_option(page, "Driver", coach_driver)
-        page.get_by_role("button", name="Analyse lap").click()
-        page.get_by_text("Where you lose time", exact=True).wait_for(timeout=180_000)
+        page.goto(BASE + f"/coach?year={year}&round={rnd}&session=Q&driver={coach_driver}&go=1")
+        page.get_by_text("Where the time goes", exact=True).wait_for(timeout=180_000)
         page.wait_for_timeout(1500)
-        page.screenshot(path=OUT / "screen_coach.png", full_page=True)
-        page.screenshot(path=OUT / "hero.png", clip={"x": 0, "y": 0, "width": 1440, "height": 1150})
+        page.screenshot(path=out / "screen_coach.png", full_page=True)
+        page.screenshot(path=out / "hero.png", clip={"x": 0, "y": 0, "width": 1440, "height": 1150})
 
-        page.goto(BASE + "/ers")
-        pick_option(page, "Grand Prix", event)
-        pick_option(page, "Session", re.compile(r"^Qualifying$"))
-        page.get_by_role("button", name="Optimise ERS").click()
+        page.goto(BASE + f"/ers?year={year}&round={rnd}&session=Q&go=1")
         page.get_by_text("Energy plan along the lap", exact=True).wait_for(timeout=180_000)
         page.wait_for_timeout(1500)
-        page.screenshot(path=OUT / "screen_ers.png", full_page=True)
+        page.screenshot(path=out / "screen_ers.png", full_page=True)
 
         page.goto(BASE + "/upload")
         page.get_by_text("Validate a file", exact=True).wait_for()
-        page.screenshot(path=OUT / "screen_upload.png")
+        page.screenshot(path=out / "screen_upload.png")
         browser.close()
     for e in errors:
         print(e)
-    print("screenshots saved to", OUT)
+    print("screenshots saved to", out)
     return 1 if errors else 0
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--event", default="British")
+    ap.add_argument("--year", type=int, default=2026)
     ap.add_argument("--driver", default="HAM")
+    ap.add_argument("--out", type=Path, default=OUT, help="folder for the screenshots (default: docs/img)")
+    ap.add_argument("--base", default=BASE, help=f"address of the running website (default: {BASE})")
     a = ap.parse_args()
-    sys.exit(run(a.event, a.driver))
+    BASE = a.base.rstrip("/")
+    sys.exit(run(a.event, a.driver, a.out, a.year))

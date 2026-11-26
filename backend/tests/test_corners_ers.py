@@ -1,3 +1,7 @@
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 
 from app.ml import corners as C
@@ -43,6 +47,19 @@ def test_delta_trace_ends_at_lap_time_difference():
     assert delta[-1] > 0 and np.isclose(delta[-1], user["Time"].iloc[-1] - ref["Time"].iloc[-1], atol=1e-6)
 
 
+def test_resampled_lap_keeps_the_full_lap_time():
+    """Regression: the grid used to stop at the last whole 5 m, cutting up to ~0.07 s off the
+    reference lap, which inflated every gap and the last corner's time loss."""
+    ref_tel = synthetic_lap()
+    ref_tel["Distance"] *= 1.0007                     # 4002.8 m: not a whole number of grid steps
+    ref = C.prepare_lap(ref_tel)
+    assert np.isclose(ref["Time"].iloc[-1], ref_tel["Time"].iloc[-1], rtol=0, atol=1e-6)
+    user_tel = synthetic_lap(apex_penalty=5, seed=3)
+    user = C.prepare_lap(user_tel, ref_length=float(ref["Distance"].iloc[-1]))
+    true_gap = user_tel["Time"].iloc[-1] - ref_tel["Time"].iloc[-1]
+    assert np.isclose(C.delta_trace(user, ref)[-1], true_gap, rtol=0, atol=1e-6)
+
+
 def test_energy_value_highest_at_slow_exits(lap):
     bins = E.build_bins(C.prepare_lap(lap))
     g = E.energy_value(bins, E.PRESETS["2026"])
@@ -69,6 +86,30 @@ def test_ers_respects_limits():
                 assert t["soc_end_mj"] >= t["soc_start_mj"] - 1e-3   # energy neutral
             assert t["time_gain_s"] >= t["naive_gain_s"] - 1e-6     # optimum beats naive
             assert out["recommendations"]
+
+
+ERS_THREAD_CHURN = """
+import threading
+from tests.conftest import synthetic_lap
+from app.ml import corners as C, ers as E
+{patch}
+grid = C.prepare_lap(synthetic_lap())
+gains = []
+for _ in range(20):   # each solve requested from a fresh thread that then exits, like a server pool
+    t = threading.Thread(target=lambda: gains.append(E.optimise_lap(grid, E.PRESETS["2026"], "race")))
+    t.start()
+    t.join()
+assert len(gains) == 20, len(gains)
+print("ok")
+"""
+
+
+def test_ers_survives_worker_thread_churn():
+    """Regression: SciPy's HiGHS crashed the whole process (Windows access violation) once a thread
+    that had run a solve exited. Runs in a subprocess so a crash fails this test, not the test run."""
+    r = subprocess.run([sys.executable, "-c", ERS_THREAD_CHURN.format(patch="")],
+                       cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and "ok" in r.stdout, f"exit code {r.returncode}\n{r.stderr[-3000:]}"
 
 
 def test_2026_taper_limits_high_speed_deploy():

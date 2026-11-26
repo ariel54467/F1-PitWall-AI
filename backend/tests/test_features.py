@@ -53,6 +53,17 @@ def test_pit_loss_measured():
     assert len(pl) == 1 and 15 < pl["PitLoss"].iloc[0] < 50
 
 
+def test_neutralisations_and_safety_car_stats():
+    race = raw_race()
+    assert features.neutralisations(race) == [{"start": 20, "laps": 3, "type": "SC"}]
+    other = raw_race().assign(Round=2)                      # a second, clean race at the same track
+    other["TrackStatus"] = "1"
+    stats = features.safety_car_stats(pd.concat([race, other]))
+    c = stats["circuits"]["Testville"]
+    assert c["races"] == 2 and 0 < c["any"] < 1 and c["lap1"] == 0 and c["per_lap"] > 0
+    assert stats["durations"]["SC"] == [3]
+
+
 def test_actual_strategies():
     strat = features.actual_strategies(raw_race())
     assert strat[0]["driver"] == "AAA" and len(strat[0]["stints"]) == 2

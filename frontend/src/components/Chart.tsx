@@ -1,12 +1,15 @@
-import Plotly from "plotly.js-dist-min";
-import createPlotlyComponent from "react-plotly.js/factory";
+import { lazy, Suspense } from "react";
 
-const Plot = createPlotlyComponent(Plotly);
+const Plot = lazy(() => import("./PlotlyPlot"));
 
 const AXIS = { gridcolor: "#222831", zerolinecolor: "#2d3440", linecolor: "#2d3440", tickfont: { size: 11 } };
 
+type ClickHandler = (event: { points: { x: number; y: number; pointIndex: number; customdata?: unknown }[] }) => void;
+
 // Dark, compact defaults shared by every chart in the app.
-export function Chart({ data, layout = {}, height = 280 }: { data: Plotly.Data[]; layout?: Partial<Plotly.Layout>; height?: number }) {
+export function Chart({ data, layout = {}, height = 280, onClick }: {
+  data: Plotly.Data[]; layout?: Partial<Plotly.Layout>; height?: number; onClick?: ClickHandler;
+}) {
   const base: Partial<Plotly.Layout> = {
     height,
     margin: { l: 52, r: 16, t: 28, b: 40 },
@@ -27,7 +30,10 @@ export function Chart({ data, layout = {}, height = 280 }: { data: Plotly.Data[]
     if (/^[xy]axis\d+$/.test(k)) (merged as Record<string, unknown>)[k] = { ...AXIS, ...layout[k] };
   }
   return (
-    <Plot data={data} layout={merged} config={{ displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d"] }}
-      style={{ width: "100%" }} useResizeHandler />
+    <Suspense fallback={<div className="animate-pulse rounded-lg bg-panel2/60" style={{ height }} aria-label="Loading chart" />}>
+      <Plot data={data} layout={merged} onClick={onClick}
+        config={{ displaylogo: false, responsive: true, modeBarButtonsToRemove: ["lasso2d", "select2d"] }}
+        style={{ width: "100%" }} useResizeHandler />
+    </Suspense>
   );
 }

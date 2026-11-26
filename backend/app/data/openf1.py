@@ -32,10 +32,25 @@ _http.headers["User-Agent"] = "pitwall-ai (portfolio project)"
 _lock = threading.Lock()
 # Start at ~57 requests/min; on the first 429 settle at the documented ~30/min and stay there.
 _state = {"interval": 1.05, "last": 0.0}
+# What is being downloaded right now (for the "loading" messages in the UI). Cache hits don't count.
+_activity = {"endpoint": None, "at": 0.0, "waiting_until": 0.0, "requests": 0}
 
 
 class OpenF1Error(RuntimeError):
     pass
+
+
+def activity() -> dict:
+    """The latest real download from OpenF1: which data, how long ago, and whether we're waiting
+    out the rate limit."""
+    now = time.monotonic()
+    return {"endpoint": _activity["endpoint"], "seconds_ago": round(now - _activity["at"], 1) if _activity["at"] else None,
+            "rate_limited": _activity["waiting_until"] > now, "requests": _activity["requests"]}
+
+
+def _wait(seconds: float) -> None:
+    _activity["waiting_until"] = time.monotonic() + seconds
+    time.sleep(seconds)
 
 
 def _url(endpoint: str, params: dict | None, filters: list[str] | None) -> str:
@@ -52,6 +67,7 @@ def get(endpoint: str, params: dict | None = None, filters: list[str] | None = N
     for attempt in range(tries):
         cached = _http.cache.contains(url=url)
         if not cached:
+            _activity.update(endpoint=endpoint, at=time.monotonic(), requests=_activity["requests"] + 1)
             with _lock:  # throttle real network calls across threads
                 wait = _state["last"] + _state["interval"] - time.monotonic()
                 if wait > 0:
@@ -62,13 +78,13 @@ def get(endpoint: str, params: dict | None = None, filters: list[str] | None = N
         except requests.RequestException as exc:
             if attempt == tries - 1:
                 raise OpenF1Error(f"OpenF1 unreachable: {exc}") from exc
-            time.sleep(2 * (attempt + 1))
+            _wait(2 * (attempt + 1))
             continue
         if resp.status_code == 429 or resp.status_code >= 500:
             if resp.status_code == 429:
                 _state["interval"] = min(max(_state["interval"] * 1.5, 2.1), 6.0)
             retry_after = resp.headers.get("Retry-After")
-            time.sleep(float(retry_after) if retry_after and retry_after.isdigit() else 10 * (attempt + 1))
+            _wait(float(retry_after) if retry_after and retry_after.isdigit() else 10 * (attempt + 1))
             continue
         if resp.status_code == 404:
             return []

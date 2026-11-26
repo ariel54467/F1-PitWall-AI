@@ -2,7 +2,8 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { SessionPicker } from "../components/SessionPicker";
 import { Card, ErrorBox, FileInput, Tabs } from "../components/ui";
-import { API_BASE, postForm, type SessionSel } from "../lib/api";
+import { API_BASE, DEMO, demoFile, postForm, type SessionSel } from "../lib/api";
+import { readSessionSel, sessionSelParams, useInitialParams, useUrlSync } from "../lib/urlState";
 
 interface Validation { ok: boolean; errors: string[]; warnings: string[]; rows?: number; columns?: string[]; lap_length_m?: number; lap_time_s?: number; stints?: number; preview?: Record<string, unknown>[] }
 
@@ -24,9 +25,11 @@ const FORMATS = {
 };
 
 export default function Upload() {
-  const [kind, setKind] = useState<"telemetry" | "stints">("telemetry");
+  const init = useInitialParams();
+  const [kind, setKind] = useState<"telemetry" | "stints">(init.get("kind") === "stints" ? "stints" : "telemetry");
   const [file, setFile] = useState<File | null>(null);
-  const [sel, setSel] = useState<SessionSel>({ year: 2026, round: null, session: "Q", driver: null, lap: null });
+  const [sel, setSel] = useState<SessionSel>(() => readSessionSel(init, { year: 2026, round: null, session: "Q", driver: null, lap: null }));
+  useUrlSync({ kind: kind === "stints" ? "stints" : null, ...(kind === "telemetry" ? sessionSelParams(sel) : {}) });
   const validate = useMutation({ mutationFn: () => postForm<Validation>("/upload/validate", { kind, file: file! }) });
   const f = FORMATS[kind];
   const exportUrl = sel.round && sel.driver
@@ -39,11 +42,13 @@ export default function Upload() {
           <h1 className="text-2xl font-bold text-white">Upload data</h1>
           <p className="text-sm text-muted">Bring laps from a sim, a game telemetry tool, or a data logger. Check the file here first, then analyse it on the module pages.</p>
         </div>
-        <Tabs value={kind} onChange={(k) => { setKind(k); validate.reset(); }} options={[{ value: "telemetry", label: "Telemetry" }, { value: "stints", label: "Stints" }]} />
+        <Tabs label="File type" value={kind} onChange={(k) => { setKind(k); validate.reset(); }} options={[{ value: "telemetry", label: "Telemetry" }, { value: "stints", label: "Stints" }]} />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Card title={f.title} subtitle={`Used by: ${f.used}`} right={<a className="btn btn-ghost" href={`${API_BASE}/upload/template/${kind}`}>Template</a>}>
+        <Card title={f.title} subtitle={`Used by: ${f.used}`} right={DEMO
+          ? <a className="btn btn-ghost" href={demoFile(`files/template-${kind}.csv`)} download={`${kind}_template.csv`}>Template</a>
+          : <a className="btn btn-ghost" href={`${API_BASE}/upload/template/${kind}`}>Template</a>}>
           <table className="data">
             <thead><tr><th>Column</th><th>Meaning</th><th /></tr></thead>
             <tbody>{f.cols.map(([c, m, req]) => <tr key={c}><td className="mono text-white">{c}</td><td>{m}</td><td className="text-xs">{req ? "required" : <span className="text-muted">optional</span>}</td></tr>)}</tbody>
@@ -76,10 +81,14 @@ export default function Upload() {
 
       {kind === "telemetry" && (
         <Card title="Export a real lap as CSV" subtitle="Download any lap in the upload format. Useful as an example, or to edit and re-upload.">
-          <SessionPicker value={sel} onChange={setSel} />
-          <div className="mt-3">
-            {exportUrl ? <a className="btn" href={exportUrl}>Download lap CSV</a> : <span className="text-sm text-muted">Pick a driver to enable the download.</span>}
-          </div>
+          {DEMO ? <p className="text-sm text-muted">Lap downloads come from the PitWall AI server, so they're off in this static demo.</p> : (
+            <>
+              <SessionPicker value={sel} onChange={setSel} />
+              <div className="mt-3">
+                {exportUrl ? <a className="btn" href={exportUrl}>Download lap CSV</a> : <span className="text-sm text-muted">Pick a driver to enable the download.</span>}
+              </div>
+            </>
+          )}
         </Card>
       )}
     </div>

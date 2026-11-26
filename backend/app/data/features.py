@@ -128,6 +128,123 @@ def pit_loss_by_circuit(raw: pd.DataFrame) -> pd.DataFrame:
     return (stops.groupby("Circuit")["PitLoss"].median().round(1).rename("PitLoss").reset_index())
 
 
+MAX_NEUTRAL_LAPS = 10
+
+
+def lap_status(raw_race: pd.DataFrame) -> pd.Series:
+    """Race-wide state of every lap: 'SC', 'VSC', 'RED' or None (green), from all drivers' TrackStatus."""
+    codes = raw_race.groupby("LapNumber")["TrackStatus"].agg(lambda s: set("".join(map(str, s))))
+
+    def kind(c: set) -> str | None:
+        return "SC" if "4" in c else "RED" if "5" in c else "VSC" if c & {"6", "7"} else None
+    return codes.map(kind)
+
+
+def neutralisations(raw_race: pd.DataFrame) -> list[dict]:
+    """Safety-car / VSC / red-flag periods of one race: start lap, length in laps, type."""
+    st = lap_status(raw_race)
+    out, cur = [], None
+    for lap, kind in st.items():
+        if kind and (cur is None or kind != cur["type"] or lap != cur["start"] + cur["laps"]):
+            cur = {"start": int(lap), "laps": 1, "type": kind}
+            out.append(cur)
+        elif kind:
+            cur["laps"] += 1
+        else:
+            cur = None
+    return out
+
+
+def safety_car_stats(raw: pd.DataFrame, prior_races: float = 2.0) -> dict:
+    """How often each circuit is neutralised, for the race simulation in strategy.py.
+
+    Two rates per circuit: the chance that something happens on lap 1 (start crashes are far
+    more common than anywhere else) and the chance per lap after that. Circuits have only 3-4
+    races each, so each rate is shrunk towards the all-circuit rate as if `prior_races` average
+    races had been added. Durations and the SC/VSC mix are pooled over all circuits."""
+    races = raw[raw["SessionType"] == "R"]
+    rows = []
+    for (season, rnd), race in races.groupby(["Season", "Round"]):
+        ev = neutralisations(race)
+        rows.append({"Circuit": race["Circuit"].iloc[0], "laps": int(race["TotalLaps"].max()),
+                     "lap1": any(e["start"] == 1 for e in ev),
+                     "later": sum(e["start"] > 1 for e in ev), "any": bool(ev), "events": ev})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return {}
+    g_lap1 = df["lap1"].mean()
+    g_rate = df["later"].sum() / (df["laps"] - 1).sum()
+    g_any = df["any"].mean()
+    avg_laps = df["laps"].mean()
+    circuits = {}
+    for circ, d in df.groupby("Circuit"):
+        k = prior_races
+        circuits[circ] = {
+            "races": int(len(d)),
+            "lap1": round(float((d["lap1"].sum() + k * g_lap1) / (len(d) + k)), 4),
+            "per_lap": round(float((d["later"].sum() + k * g_rate * (avg_laps - 1)) / ((d["laps"] - 1).sum() + k * (avg_laps - 1))), 5),
+            "any": round(float((d["any"].sum() + k * g_any) / (len(d) + k)), 3),
+        }
+    # Red flags count as safety cars (the race is neutralised and a stop is cheap). Lengths are
+    # capped: a period the race-control feed never closed would otherwise last to the flag.
+    events = [e for evs in df["events"] for e in evs]
+    sc = [min(e["laps"], MAX_NEUTRAL_LAPS) for e in events if e["type"] == "SC"]
+    vsc = [min(e["laps"], MAX_NEUTRAL_LAPS) for e in events if e["type"] == "VSC"]
+    return {"circuits": circuits,
+            "pooled": {"lap1": round(float(g_lap1), 4), "per_lap": round(float(g_rate), 5), "any": round(float(g_any), 3)},
+            "vsc_share": round(len(vsc) / max(1, len(events)), 3),
+            "durations": {"SC": sc or [4], "VSC": vsc or [2]}}
+
+
+CHEAP_STOP_LAPS = 2   # a stop is only cheap in the first laps of a SC/VSC, before the field bunches up
+
+
+def pit_loss_neutralised(raw: pd.DataFrame, green: dict[str, float]) -> dict[str, float]:
+    """Pit loss for a stop in the first CHEAP_STOP_LAPS laps of a safety car / VSC, as a
+    fraction of the green-flag pit loss at the same track.
+
+    A stop costs the time spent in the pit lane relative to cars that stay out. Under a safety
+    car everyone is slow, so that difference shrinks, but only at first: once the field has
+    bunched up behind the safety car, a stop costs almost as much as under green (measured:
+    ~0.6 of the green loss in the first two laps, ~0.9 after). Each stop is compared with the
+    median of the drivers who did not stop over the same two laps (in-lap + out-lap); the result
+    is divided by the same measurement for clean green-flag stops, so method bias cancels."""
+    ratios: dict[str, list[float]] = {"GREEN": [], "SC": [], "VSC": []}
+    races = raw[(raw["SessionType"] == "R") & raw["LapTime_s"].notna()]
+    for _, race in races.groupby(["Season", "Round"]):
+        circ = race["Circuit"].iloc[0]
+        if circ not in green:
+            continue
+        st = lap_status(race)
+        events = [e for e in neutralisations(race) if e["type"] in ("SC", "VSC")]
+        t = race.pivot_table(index="Driver", columns="LapNumber", values="LapTime_s", aggfunc="first")
+        stopped = race[race["IsInLap"]].groupby("LapNumber")["Driver"].apply(set)
+        for lap, drivers in stopped.items():
+            if lap not in t.columns or lap + 1 not in t.columns:
+                continue
+            early = next((e["type"] for e in events if e["start"] <= lap < e["start"] + CHEAP_STOP_LAPS), None)
+            if early:
+                kind = early
+            elif not any(st.get(x) for x in (lap - 1, lap, lap + 1, lap + 2)):
+                kind = "GREEN"
+            else:
+                continue          # later in a neutralisation, or right next to one: not clean
+            pair = t[lap] + t[lap + 1]
+            others = pair[~pair.index.isin(drivers)].dropna()
+            if len(others) < 5:
+                continue
+            base = float(others.median())
+            for drv in drivers:
+                if drv in pair.index and pd.notna(pair[drv]):
+                    r = (float(pair[drv]) - base) / green[circ]
+                    if 0 < r < 1.5:
+                        ratios[kind].append(r)
+    if len(ratios["GREEN"]) < 50:
+        return {}
+    g = float(np.median(ratios["GREEN"]))
+    return {k: round(float(np.median(v)) / g, 3) for k, v in ratios.items() if k != "GREEN" and len(v) >= 10}
+
+
 def race_summary(raw: pd.DataFrame) -> pd.DataFrame:
     """Typical race length and conditions per circuit (used to prefill the strategy form)."""
     df = raw[raw["SessionType"] == "R"]

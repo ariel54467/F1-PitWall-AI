@@ -1,0 +1,11 @@
+.git
+.github
+docs
+**/__pycache__
+**/.pytest_cache
+backend/.venv
+backend/data
+frontend/node_modules
+frontend/dist
+frontend/demo
+frontend/tsconfig.tsbuildinfo

@@ -1,5 +1,26 @@
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { COMPOUND_COLOR, type Stint } from "../lib/api";
+import { COMPOUND_COLOR, DEMO, DEMO_UPLOAD, getJSON, type Stint } from "../lib/api";
+
+const OPENF1_DATA: Record<string, string> = {
+  laps: "lap times", car_data: "car telemetry", location: "car positions", stints: "tyre stints", pit: "pit stops",
+  race_control: "race control messages", weather: "weather", intervals: "gaps between cars", drivers: "the drivers",
+  session_result: "results", meetings: "the calendar", sessions: "the calendar",
+};
+interface Status { openf1: { endpoint: string | null; seconds_ago: number | null; rate_limited: boolean } }
+
+/** What the backend is downloading from OpenF1 right now (polled while mounted). */
+export function ServerActivity() {
+  const q = useQuery({ queryKey: ["status"], queryFn: () => getJSON<Status>("/status"), refetchInterval: 1000, staleTime: 0, gcTime: 0, enabled: !DEMO });
+  const a = q.data?.openf1;
+  if (!a || a.seconds_ago === null || a.seconds_ago > 4) return null;
+  return (
+    <span className="block text-xs text-muted" aria-live="polite">
+      {a.rate_limited ? "Waiting for OpenF1's rate limit (about 30 requests a minute)…" : `Downloading ${OPENF1_DATA[a.endpoint ?? ""] ?? a.endpoint} from OpenF1…`}
+      {" "}Only the first time: it's cached after this.
+    </span>
+  );
+}
 
 export function Card({ title, subtitle, children, right, className = "" }: {
   title?: ReactNode; subtitle?: ReactNode; children: ReactNode; right?: ReactNode; className?: string;
@@ -41,11 +62,11 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export function Loading({ text = "Loading…" }: { text?: string }) {
+export function Loading({ text = "Loading…", activity = false }: { text?: string; activity?: boolean }) {
   return (
-    <div className="flex items-center gap-3 py-6 text-sm text-muted">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-edge border-t-accent" />
-      {text}
+    <div className="flex items-center gap-3 py-6 text-sm text-muted" role="status">
+      <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-edge border-t-accent" />
+      <span>{text}{activity && <ServerActivity />}</span>
     </div>
   );
 }
@@ -59,13 +80,13 @@ export function ErrorBox({ error }: { error: unknown }) {
   );
 }
 
-export function Tabs<T extends string>({ value, onChange, options }: {
-  value: T; onChange: (v: T) => void; options: { value: T; label: string }[];
+export function Tabs<T extends string>({ value, onChange, options, label }: {
+  value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; label?: string;
 }) {
   return (
-    <div className="inline-flex gap-1 rounded-lg border border-edge bg-ink p-1">
+    <div className="inline-flex flex-wrap gap-1 rounded-lg border border-edge bg-ink p-1" role="tablist" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} type="button" onClick={() => onChange(o.value)}
+        <button key={o.value} type="button" role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)}
           className={`tab ${value === o.value ? "tab-active" : ""}`}>
           {o.label}
         </button>
@@ -105,6 +126,7 @@ export function StintBar({ stints, totalLaps, neutralised = [] }: { stints: Stin
 }
 
 export function FileInput({ onFile, accept = ".csv", label = "Choose CSV file" }: { onFile: (f: File | null) => void; accept?: string; label?: string }) {
+  if (DEMO) return <p className="rounded-lg border border-dashed border-edge bg-panel2 px-4 py-3 text-sm text-muted">{DEMO_UPLOAD}</p>;
   return (
     <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-edge bg-panel2 px-4 py-3 text-sm text-muted hover:border-accent">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16" /></svg>

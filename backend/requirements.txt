@@ -3,8 +3,9 @@ requests-cache>=1.2
 pandas>=2.2,<3
 numpy>=1.26,<3
 pyarrow>=16
-scikit-learn>=1.5
-lightgbm>=4.5
+# models/*.joblib are pickled LightGBM / scikit-learn objects: stay on the major versions they were saved with
+scikit-learn>=1.5,<2
+lightgbm>=4.5,<5
 shap>=0.46
 scipy>=1.13
 joblib>=1.4

@@ -6,7 +6,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
 
 from app.data import loader
-from app.services import lap_or_404, session_or_404, telemetry_or_404
+from app.data.openf1 import OpenF1Error
+from app.services import OPENF1_BUSY, lap_or_404, session_or_404, telemetry_or_404
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -15,6 +16,8 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 def events(year: int):
     try:
         df = loader.get_events(year)
+    except OpenF1Error as exc:
+        raise HTTPException(503, OPENF1_BUSY) from exc
     except Exception as exc:
         raise HTTPException(404, f"No calendar for {year}: {exc}") from exc
     return [{"round": int(r.RoundNumber), "name": r.EventName, "country": r.Country,
@@ -24,7 +27,12 @@ def events(year: int):
 
 @router.get("/{year}/{rnd}")
 def event_sessions(year: int, rnd: int):
-    return loader.get_event_sessions(year, rnd)
+    try:
+        return loader.get_event_sessions(year, rnd)
+    except OpenF1Error as exc:
+        raise HTTPException(503, OPENF1_BUSY) from exc
+    except ValueError as exc:  # no such round
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.get("/{year}/{rnd}/{session}/drivers")

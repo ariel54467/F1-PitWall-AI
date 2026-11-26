@@ -15,6 +15,24 @@ from app.services import session_or_404, to_records, tyre_model
 
 router = APIRouter(prefix="/tyres", tags=["tyres"])
 DEFAULT_PIT_LOSS = 22.0
+SIM_MATERIAL_S = 0.5   # expected-time differences smaller than this don't change the advice
+
+
+def sc_model(tm: TyreModel, circuit: str) -> S.SafetyCarModel | None:
+    """The circuit's safety-car history (all circuits' if it has none), or None for a model saved
+    before safety cars were measured."""
+    st = getattr(tm, "sc_stats", None) or {}
+    if not st.get("cheap") or not st.get("pooled"):
+        return None
+    c = st["circuits"].get(circuit, st["pooled"])
+    return S.SafetyCarModel(lap1=c["lap1"], per_lap=c["per_lap"], vsc_share=st["vsc_share"], durations=st["durations"],
+                            cheap=st["cheap"], cheap_laps=st.get("cheap_laps", 2), chance_any=c["any"])
+
+
+def sc_pit_loss(tm: TyreModel, pit_loss: float) -> float | None:
+    """What a stop costs in the first laps of a safety car (measured as a share of green)."""
+    ratio = (getattr(tm, "sc_stats", None) or {}).get("cheap", {}).get("SC")
+    return round(ratio * pit_loss, 1) if ratio else None
 
 
 @router.get("/meta")
@@ -23,9 +41,12 @@ def meta():
     circuits = []
     for name in tm.categories["Circuit"]:
         info = tm.circuits.get(name, {})
+        pit = tm.pit_loss.get(name)
+        sc = sc_model(tm, name)
         circuits.append({"name": name, "total_laps": info.get("TotalLaps"),
                          "track_temp": info.get("TrackTemp"), "air_temp": info.get("AirTemp"),
-                         "pit_loss": tm.pit_loss.get(name)})
+                         "pit_loss": pit, "sc_pit_loss": sc_pit_loss(tm, pit) if pit else None,
+                         "sc_chance": sc.chance_any if sc else None})
     return {"circuits": circuits, "compounds": DRY_COMPOUNDS, "metrics": tm.metrics}
 
 
@@ -43,11 +64,17 @@ def _curves(tm: TyreModel, circuit, season, track_temp, air_temp, max_life, deg_
 def degradation(req: DegradationRequest):
     tm = tyre_model()
     curves = _curves(tm, req.circuit, req.season, req.track_temp, req.air_temp, req.max_life)
+    bands = {}
+    for c in DRY_COMPOUNDS:
+        b = tm.band(req.circuit, c, req.season, req.track_temp, req.air_temp, req.max_life)
+        if b is not None:
+            bands[c] = {"lo": [round(float(v), 3) for v in b[0]], "hi": [round(float(v), 3) for v in b[1]]}
     return {
         "circuit_known": req.circuit in tm.categories["Circuit"],
         "curves": {c: [round(float(v), 3) for v in curve] for c, curve in curves.items()},
         "stint_cap": {c: tm.stint_cap(req.circuit, c) for c in DRY_COMPOUNDS},
         "cliff": {c: find_cliff(curve) for c, curve in curves.items()},
+        "bands": bands or None,
     }
 
 
@@ -58,17 +85,38 @@ def _scaled(grid: np.ndarray, scale: float | None) -> np.ndarray:
     return grid[:, :1] + (grid - grid[:, :1]) * scale
 
 
-def build_cost_model(tm: TyreModel, req: StrategyRequest, current: S.CurrentState | None) -> S.CostModel:
+def _extended(grid: np.ndarray, cap: int) -> np.ndarray:
+    """Predictions past the stint cap, continued at the average rate of the last 5 trusted laps.
+    Trees go flat beyond their data, which would make over-long stints look free. Used only to
+    score real strategies that ran longer than the cap, never to plan."""
+    out = grid.copy()
+    if cap < grid.shape[1]:
+        slope = np.maximum(0.0, np.diff(grid[:, max(0, cap - 6):cap], axis=1).mean(axis=1, keepdims=True))
+        out[:, cap:] = grid[:, cap - 1:cap] + slope * np.arange(1, grid.shape[1] - cap + 1)
+    return out
+
+
+def build_cost_model(tm: TyreModel, req: StrategyRequest, current: S.CurrentState | None,
+                     pit_loss: float = DEFAULT_PIT_LOSS, sc_loss: float | None = None,
+                     undercut: float | None = None, extend: bool = False) -> S.CostModel:
+    """Cost tables for every compound (and the current tyre in live mode). extend=True allows
+    stints past the caps, with degradation extrapolated (for scoring real strategies)."""
     n = req.total_laps
     starts = np.arange(1, n + 1)
     args = (req.circuit, req.season, req.track_temp, req.air_temp, n)
     scale = req.deg_scale or {}
-    tables = {}
+    tables, deficits = {}, {}
     for comp in dict.fromkeys(req.compounds + ([current.compound] if current else [])):
         cap = min(tm.stint_cap(req.circuit, comp), n)
-        grid = _scaled(tm.lap_grid(req.circuit, comp, *args[1:], starts=starts, max_age=cap), scale.get(comp))
+        if extend:
+            grid = _extended(tm.lap_grid(req.circuit, comp, *args[1:], starts=starts, max_age=n), cap)
+            cap = n
+        else:
+            grid = tm.lap_grid(req.circuit, comp, *args[1:], starts=starts, max_age=cap)
+        grid = _scaled(grid, scale.get(comp))
         tables[comp] = S.cost_table(grid, n, starts, cap)
-    row = None
+        deficits[comp] = S.deficit_table(grid, n, starts, cap)
+    row = cur_def = None
     if current:
         start = current.laps_completed + 1
         remaining = n - start + 1
@@ -76,25 +124,96 @@ def build_cost_model(tm: TyreModel, req: StrategyRequest, current: S.CurrentStat
         k = max(0, min(trusted, remaining))
         row = np.full(remaining + 1, S.INF)
         row[0] = 0.0
+        cur_def = np.zeros(remaining + 1)
         if k:
-            g = tm.lap_grid(req.circuit, current.compound, *args[1:], starts=np.array([start]), max_age=k,
-                            age0=current.tyre_age)
-            row[1:k + 1] = np.cumsum(_scaled(g, scale.get(current.compound))[0])
-    return S.CostModel(tables, n, row)
+            g = _scaled(tm.lap_grid(req.circuit, current.compound, *args[1:], starts=np.array([start]), max_age=k,
+                                    age0=current.tyre_age), scale.get(current.compound))[0]
+            row[1:k + 1] = np.cumsum(g)
+            # vs a new set of the same compound on each of those laps (see strategy.deficit_table)
+            fresh = tm.lap_grid(req.circuit, current.compound, *args[1:], starts=np.arange(start, start + k), max_age=1)[:, 0]
+            cur_def[1:k + 1] = np.maximum(0.0, g - fresh)
+        if current.sc_now and sc_loss is not None:
+            row[0] = -(pit_loss - sc_loss)                   # boxing now costs only the safety-car pit loss
+    weight = getattr(tm, "undercut", 0.0) if undercut is None else undercut
+    return S.CostModel(tables, n, row, deficits, cur_def, weight)
 
 
-def run_strategy(tm: TyreModel, req: StrategyRequest) -> dict:
+def run_strategy(tm: TyreModel, req: StrategyRequest, undercut: float | None = None, simulate: bool = True,
+                 min_stint: int | None = None) -> dict:
+    min_stint = min_stint or getattr(tm, "min_stint", 3)
     current = S.CurrentState(req.current.laps_completed, req.current.compound, req.current.tyre_age,
-                             tuple(req.current.used_compounds)) if req.current else None
+                             tuple(req.current.used_compounds), req.current.sc_now) if req.current else None
     if current and current.laps_completed >= req.total_laps:
         raise HTTPException(400, "laps_completed must be smaller than total_laps")
-    cm = build_cost_model(tm, req, current)
     pit_loss = req.pit_loss or tm.pit_loss.get(req.circuit, DEFAULT_PIT_LOSS)
-    strategies = S.enumerate_strategies(cm, pit_loss, req.max_stops, current=current)
-    windows = S.pit_windows(strategies[0], cm, pit_loss, req.window_tolerance, current) if strategies else []
-    return {"pit_loss": pit_loss, "strategies": strategies, "windows": windows,
-            "recommendations": S.recommendation_text(strategies, windows, current),
-            "circuit_known": req.circuit in tm.categories["Circuit"]}
+    sc_loss = sc_pit_loss(tm, pit_loss)
+    cm = build_cost_model(tm, req, current, pit_loss, sc_loss, undercut)
+    strategies = S.enumerate_strategies(cm, pit_loss, req.max_stops, min_stint=min_stint, current=current)
+    windows = S.pit_windows(strategies[0], cm, pit_loss, req.window_tolerance, current, min_stint) if strategies else []
+    recs = S.recommendation_text(strategies, windows, current)
+    if current and current.sc_now:
+        recs.insert(0, f"Safety car out: a stop this lap costs about {sc_loss or pit_loss / 2:.0f} s instead of {pit_loss:.0f} s.")
+    sim = None
+    model = sc_model(tm, req.circuit) if simulate and not current and strategies else None
+    if model:
+        sim = S.simulate_safety_cars(cm, S.distinct_plans(strategies), pit_loss, model, min_stint=min_stint)
+        sim["note"] = (f"Safety cars and VSCs are drawn from {req.circuit}'s races (blended with the all-track average): "
+                       f"{model.lap1:.0%} chance on lap 1, {model.per_lap:.1%} per lap after. Each plan reacts like a "
+                       f"pit wall: it boxes in the first {model.cheap_laps} laps of one if a stop is due and that pays "
+                       f"(a stop then costs about {model.cheap['SC']:.0%} of a normal one under a safety car).")
+        top, best = sim["plans"][0], strategies[0]
+        mine = next((p for p in sim["plans"] if (p["stops"], p["pit_laps"]) == (best["stops"], best["pit_laps"])), None)
+        gap = mine["expected_gap"] if mine else None
+        if gap is not None and gap < SIM_MATERIAL_S:
+            recs.append(f"Safety cars don't change the call: over {sim['races']:,} simulated races this plan's expected time is "
+                        + ("the best." if gap == 0 else f"within {gap:.1f} s of the best (too close to matter)."))
+        else:
+            laps = ", ".join(map(str, top["pit_laps"]))
+            recs.append(f"Allowing for safety cars ({model.chance_any:.0%} of races here have one), {' → '.join(top['sequence'])} "
+                        f"stopping on lap {laps} is {gap:.1f} s faster on average: it is better placed to take a cheap stop.")
+    return {"pit_loss": pit_loss, "sc_pit_loss": sc_loss, "strategies": strategies, "windows": windows,
+            "recommendations": recs, "circuit_known": req.circuit in tm.categories["Circuit"],
+            "simulation": sim, "undercut": cm.undercut}
+
+
+def score_actual(tm: TyreModel, req: StrategyRequest, actual: list[dict], events: list[tuple[int, int, str]],
+                 pit_loss: float, best: dict) -> None:
+    """Add model_cost / model_gap / note / sc_stops to each finisher's actual strategy (in place).
+
+    The model's own plan is raced through the same safety cars (reacting as in the simulation),
+    so both sides of the comparison get the same chances of a cheap stop."""
+    sc = sc_model(tm, req.circuit)
+    cm = build_cost_model(tm, req, None, pit_loss, extend=True)
+    cheap_laps = sc.cheap_laps if sc else 2
+    ratio = sc.cheap if sc else {}
+    plan_lengths = [s["laps"] for s in best["stints"]]
+    model_cost = (S._race_plan(best["sequence"], plan_lengths, 1, events, cm, pit_loss, sc, 3)
+                  if sc and events else S.plan_cost(best["sequence"], plan_lengths, cm, pit_loss))
+    for a in actual:
+        stints = a["stints"]
+        seq = [s["compound"] for s in stints]
+        if any(c in ("INTERMEDIATE", "WET") for c in seq):
+            a["note"] = "Used wet-weather tyres: not scored"
+            continue
+        if not stints or any(c not in DRY_COMPOUNDS for c in seq) or not a.get("finish_position") \
+                or stints[-1]["end_lap"] < req.total_laps - 1 or stints[0]["start_lap"] != 1 \
+                or any(b["start_lap"] != x["end_lap"] + 1 for x, b in zip(stints, stints[1:])):
+            a["note"] = "Incomplete stint data: not scored"
+            continue
+        lengths = [s["end_lap"] - s["start_lap"] + 1 for s in stints]
+        lengths[-1] += req.total_laps - stints[-1]["end_lap"]          # lapped cars: run to the flag
+        losses, cheap_stops = [], 0
+        for s in stints[:-1]:
+            e = next((e for e in events if e[0] <= s["end_lap"] < e[0] + cheap_laps), None)
+            losses.append(ratio.get(e[2], 1.0) * pit_loss if e and ratio else pit_loss)
+            cheap_stops += bool(e and ratio)
+        cost = S.plan_cost(seq, lengths, cm, pit_loss, 1, losses)
+        if cost >= S.INF / 2:
+            a["note"] = "Outside the model's range: not scored"
+            continue
+        a["model_cost"] = round(cost, 1)
+        a["model_gap"] = round(cost - model_cost, 1)
+        a["sc_stops"] = cheap_stops
 
 
 @router.post("/strategy")
@@ -119,10 +238,14 @@ def race(year: int, rnd: int):
     params = {"circuit": circuit, "season": year, "total_laps": total,
               "track_temp": round(float(raw["TrackTemp"].median()), 1),
               "air_temp": round(float(raw["AirTemp"].median()), 1), "pit_loss": pit_loss}
-    rec = run_strategy(tm, StrategyRequest(**params))
+    req = StrategyRequest(**params)
+    rec = run_strategy(tm, req)
+    actual = features.actual_strategies(raw)
+    if rec["strategies"]:
+        events = [(e["start"], e["laps"], "SC" if e["type"] == "RED" else e["type"]) for e in features.neutralisations(raw)]
+        score_actual(tm, req, actual[:10], events, pit_loss, rec["strategies"][0])
     return {"event": s.event["EventName"], "params": params, "neutralised_laps": neutralised,
-            "wet": bool(raw["Rainfall"].fillna(False).astype(bool).any()),
-            "actual": features.actual_strategies(raw), "recommended": rec}
+            "wet": bool(raw["Rainfall"].eq(True).any()), "actual": actual, "recommended": rec}
 
 
 @router.post("/stints")

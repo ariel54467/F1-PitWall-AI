@@ -26,7 +26,10 @@ SESSION_CODES = {
 }
 TELEMETRY_COLS = ["Distance", "Time", "Speed", "Throttle", "Brake", "nGear", "RPM", "DRS", "X", "Y"]
 DELETED_RE = re.compile(r"CAR (\d+) \([A-Z]+\) (?:LAP )?TIME [\d:.]+ DELETED.*?\bLAP (\d+)\b")
-_load_lock = threading.Lock()
+# One lock per session: a session is downloaded once even if several requests ask for it at the
+# same time, while requests for other (already loaded) sessions are not held up behind it.
+_load_locks: dict[tuple[int, int, str], threading.Lock] = {}
+_load_locks_guard = threading.Lock()
 
 
 # --------------------------------------------------------------------------- calendar
@@ -39,7 +42,7 @@ def _meetings(year: int) -> pd.DataFrame:
     meetings = meetings[~meetings["meeting_name"].str.contains("Testing", case=False)]
     sessions["date_end"] = pd.to_datetime(sessions["date_end"], utc=True)
     if "is_cancelled" in sessions:
-        sessions = sessions[~sessions["is_cancelled"].fillna(False).astype(bool)]
+        sessions = sessions[~sessions["is_cancelled"].eq(True)]
     # Cancelled/postponed meetings have no sessions; dropping them keeps official round numbers.
     meetings = meetings[meetings["meeting_key"].isin(sessions["meeting_key"])]
     meetings = meetings.sort_values("date_start").reset_index(drop=True)
@@ -182,8 +185,11 @@ class Session:
         laps["Driver"] = laps["Driver"].fillna(laps["driver_number"].astype(str))
         laps["LapStart"] = pd.to_datetime(laps["date_start"], utc=True, format="ISO8601")
         laps["LapTime_s"] = pd.to_numeric(laps["lap_duration"], errors="coerce")
+        for k in (1, 2):  # official sector times: anchor points for aligning two laps (corners.py)
+            col = f"duration_sector_{k}"
+            laps[f"Sector{k}_s"] = pd.to_numeric(laps[col], errors="coerce") if col in laps else np.nan
         laps = laps.rename(columns={"driver_number": "DriverNumber", "lap_number": "LapNumber"})
-        laps["IsOutLap"] = laps["is_pit_out_lap"].fillna(False).astype(bool)
+        laps["IsOutLap"] = laps["is_pit_out_lap"].eq(True)
 
         pits = pd.DataFrame(openf1.get("pit", {"session_key": self.session_key}))
         pit_set = set(zip(pits["driver_number"], pits["lap_number"])) if not pits.empty else set()
@@ -227,7 +233,7 @@ class Session:
                 laps[col] = np.nan
         laps["GapAhead"] = self._gap_ahead(laps) if self.code in ("R", "S") else np.nan
         laps["LapTime"] = pd.to_timedelta(laps["LapTime_s"], unit="s")
-        cols = ["Driver", "DriverNumber", "Team", "LapNumber", "LapStart", "LapTime", "LapTime_s", "Stint",
+        cols = ["Driver", "DriverNumber", "Team", "LapNumber", "LapStart", "LapTime", "LapTime_s", "Sector1_s", "Sector2_s", "Stint",
                 "Compound", "TyreLife", "FreshTyre", "IsInLap", "IsOutLap", "TrackStatus", "Deleted",
                 "IsAccurate", "AirTemp", "TrackTemp", "Rainfall", "GapAhead"]
         return laps[cols].sort_values(["Driver", "LapNumber"]).reset_index(drop=True)
@@ -244,12 +250,11 @@ class Session:
             raise ValueError("No car telemetry on OpenF1 for this lap")
         loc = pd.DataFrame(openf1.get("location", params, filters))
         car["date"] = pd.to_datetime(car["date"], utc=True, format="ISO8601")
-        car = car.sort_values("date").drop_duplicates("date")
+        car = car.sort_values("date").drop_duplicates("date").reset_index(drop=True)
         if not loc.empty:
             loc["date"] = pd.to_datetime(loc["date"], utc=True, format="ISO8601")
             loc = loc.sort_values("date").drop_duplicates("date")
-            car = pd.merge_asof(car, loc[["date", "x", "y"]], on="date", direction="nearest",
-                                tolerance=pd.Timedelta(seconds=1))
+            car = _attach_position(car, loc)
         return car
 
     def lap_telemetry(self, lap: pd.Series, bulk: bool = False) -> pd.DataFrame:
@@ -268,6 +273,55 @@ class Session:
         else:
             raw = self._fetch_tel(int(lap["DriverNumber"]), t0 - pad, t1 + pad)
         return _slice_lap(raw, t0, dur)
+
+
+MAX_DISTANCE_MISMATCH = 0.02
+
+
+def telemetry_mismatch(tel: pd.DataFrame) -> float | None:
+    """How far a lap's distance (integrated from speed) is from the length of its X/Y path, as a
+    fraction (0.03 = 3% apart). None if the lap has no usable positions.
+
+    OpenF1's car data sometimes has dropouts that make the speed-based distance wrong by several
+    percent (in 2026 the Suzuka pole lap came out 6.5% short, which misaligns every lap compared
+    with it). The position feed is an independent measure: on sound laps the two agree within
+    ~0.7%."""
+    if not {"X", "Y"} <= set(tel.columns):
+        return None
+    xy = tel[["X", "Y"]].to_numpy(dtype=float)
+    ok = np.isfinite(xy).all(axis=1)
+    if ok.mean() < 0.9:
+        return None
+    path = float(np.hypot(*np.diff(xy[ok], axis=0).T).sum()) / 10.0   # positions are in decimetres
+    if path < 500:
+        return None
+    return float(tel["Distance"].iloc[-1]) / path - 1.0
+
+
+def telemetry_ok(tel: pd.DataFrame) -> bool:
+    m = telemetry_mismatch(tel)
+    return m is None or abs(m) <= MAX_DISTANCE_MISMATCH
+
+
+def _attach_position(car: pd.DataFrame, loc: pd.DataFrame, max_gap_s: float = 1.0) -> pd.DataFrame:
+    """X/Y for every car-data sample, interpolated in time from the position feed.
+
+    The two feeds are sampled separately (~3.6 and ~4.2 Hz). Taking the nearest position sample
+    instead puts the car a median ~70 ms (up to ~250 ms) away from where it really was, i.e.
+    several metres at racing speed, which shifts corners and the track map. Where the position
+    feed has a gap longer than `max_gap_s`, X/Y are left missing rather than invented."""
+    tc = car["date"].astype("int64").to_numpy()
+    tl = loc["date"].astype("int64").to_numpy()
+    if len(tl) < 2:
+        return pd.merge_asof(car, loc[["date", "x", "y"]], on="date", direction="nearest",
+                             tolerance=pd.Timedelta(seconds=max_gap_s))
+    car = car.copy()
+    for c in ("x", "y"):
+        car[c] = np.interp(tc, tl, pd.to_numeric(loc[c], errors="coerce").to_numpy(dtype=float))
+    j = np.clip(np.searchsorted(tl, tc), 1, len(tl) - 1)
+    gap = np.minimum(np.abs(tc - tl[j - 1]), np.abs(tl[j] - tc))
+    car.loc[gap > max_gap_s * 1e9, ["x", "y"]] = np.nan
+    return car
 
 
 def _slice_lap(raw: pd.DataFrame, t0: pd.Timestamp, duration: float) -> pd.DataFrame:
@@ -304,8 +358,11 @@ def _load(year: int, round_number: int, code: str) -> Session:
 
 def load_session(year: int, round_number: int, session: str, telemetry: bool = True) -> Session:
     """`telemetry` kept for API compatibility: telemetry is fetched lazily per lap."""
-    with _load_lock:
-        return _load(year, round_number, session.upper())
+    key = (int(year), int(round_number), session.upper())
+    with _load_locks_guard:
+        lock = _load_locks.setdefault(key, threading.Lock())
+    with lock:
+        return _load(*key)
 
 
 def valid_laps(session: Session) -> pd.DataFrame:

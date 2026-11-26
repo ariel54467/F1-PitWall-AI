@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { fmtLap, getJSON, type DriverInfo, type EventInfo, type LapInfo, type SessionInfo, type SessionSel } from "../lib/api";
-import { Field } from "./ui";
+import { Field, ServerActivity } from "./ui";
 
 export const YEARS = [2026, 2025, 2024, 2023];
 
@@ -50,8 +50,10 @@ export function SessionPicker({ value, onChange, showDriver = true, showLap = tr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sess.data]);
 
+  const failed = [events, sess, drivers, laps].find((q) => q.error)?.error;
   const grid = compact ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 lg:grid-cols-5";
   return (
+    <div>
     <div className={`grid gap-3 ${grid}`}>
       <Field label="Season">
         <select className="input" value={value.year} onChange={(e) => onChange({ year: +e.target.value, round: null, session: value.session, driver: null, lap: null })}>
@@ -94,6 +96,9 @@ export function SessionPicker({ value, onChange, showDriver = true, showLap = tr
           </select>
         </Field>
       )}
+    </div>
+    {(drivers.isLoading || events.isLoading) && <div className="mt-2"><ServerActivity /></div>}
+    {failed && <p className="mt-2 text-xs text-amber-300" role="alert">{failed instanceof Error ? failed.message : String(failed)}</p>}
     </div>
   );
 }

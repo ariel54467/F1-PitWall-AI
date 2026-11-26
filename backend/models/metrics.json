@@ -23,6 +23,8 @@
     "cross_validation": {
       "lightgbm": 0.5745,
       "lightgbm_binned": 0.5381,
+      "lightgbm_offsets": 0.5753,
+      "lightgbm_offsets_binned": 0.5388,
       "linear_per_compound": 0.6113,
       "linear_per_compound_binned": 0.577,
       "linear_per_circuit_compound": 0.6094,
@@ -37,61 +39,276 @@
       "test_season": 2026,
       "lightgbm": 0.6438,
       "lightgbm_binned": 0.6043,
+      "lightgbm_offsets": 0.639,
+      "lightgbm_offsets_binned": 0.5984,
       "linear_per_compound": 0.6761,
       "linear_per_compound_binned": 0.6309,
       "linear_per_circuit_compound": 0.6819,
       "linear_per_circuit_compound_binned": 0.6384
     },
+    "compound_offsets": {
+      "used": true,
+      "measured_on_all_races": {
+        "HARD": 0.0,
+        "SOFT": -0.072,
+        "MEDIUM": -0.084
+      },
+      "holdout_check": {
+        "lightgbm": {
+          "SOFT": {
+            "races": 12,
+            "measured_median": 0.16,
+            "predicted_median": 0.02,
+            "median_abs_error": 0.272
+          },
+          "MEDIUM": {
+            "races": 15,
+            "measured_median": 0.086,
+            "predicted_median": 0.014,
+            "median_abs_error": 0.386
+          }
+        },
+        "lightgbm_offsets": {
+          "SOFT": {
+            "races": 12,
+            "measured_median": 0.16,
+            "predicted_median": 0.007,
+            "median_abs_error": 0.301
+          },
+          "MEDIUM": {
+            "races": 15,
+            "measured_median": 0.086,
+            "predicted_median": 0.036,
+            "median_abs_error": 0.345
+          }
+        }
+      }
+    },
+    "undercut": {
+      "calibration_season": 2025,
+      "calibration": [
+        {
+          "undercut": 0.0,
+          "first_pit_mae_laps": 7.72,
+          "first_pit_within_5_laps": 0.5,
+          "stop_count_accuracy": 0.5,
+          "median_signed_first_pit_err": 3.2
+        },
+        {
+          "undercut": 2.0,
+          "first_pit_mae_laps": 7.42,
+          "first_pit_within_5_laps": 0.6,
+          "stop_count_accuracy": 0.5,
+          "median_signed_first_pit_err": 2.0
+        },
+        {
+          "undercut": 4.0,
+          "first_pit_mae_laps": 7.47,
+          "first_pit_within_5_laps": 0.6,
+          "stop_count_accuracy": 0.5,
+          "median_signed_first_pit_err": 1.5
+        },
+        {
+          "undercut": 6.0,
+          "first_pit_mae_laps": 7.38,
+          "first_pit_within_5_laps": 0.55,
+          "stop_count_accuracy": 0.5,
+          "median_signed_first_pit_err": 0.5
+        },
+        {
+          "undercut": 8.0,
+          "first_pit_mae_laps": 8.28,
+          "first_pit_within_5_laps": 0.45,
+          "stop_count_accuracy": 0.5,
+          "median_signed_first_pit_err": -2.2
+        },
+        {
+          "undercut": 10.0,
+          "first_pit_mae_laps": 9.47,
+          "first_pit_within_5_laps": 0.3,
+          "stop_count_accuracy": 0.5,
+          "median_signed_first_pit_err": -4.8
+        },
+        {
+          "undercut": 12.0,
+          "first_pit_mae_laps": 10.18,
+          "first_pit_within_5_laps": 0.25,
+          "stop_count_accuracy": 0.5,
+          "median_signed_first_pit_err": -5.5
+        },
+        {
+          "undercut": 16.0,
+          "first_pit_mae_laps": 11.78,
+          "first_pit_within_5_laps": 0.15,
+          "stop_count_accuracy": 0.5,
+          "median_signed_first_pit_err": -6.8
+        },
+        {
+          "undercut": 20.0,
+          "first_pit_mae_laps": 11.62,
+          "first_pit_within_5_laps": 0.2,
+          "stop_count_accuracy": 0.55,
+          "median_signed_first_pit_err": -10.0
+        }
+      ],
+      "calibrated_weight": 6.0,
+      "shipped": false,
+      "circuits_with_stint_under_11_laps": {
+        "without": 0.0,
+        "with": 0.042
+      }
+    },
+    "strategy_backtest_variants": {
+      "plain": {
+        "all_races": {
+          "races": 21,
+          "stop_count_accuracy": 0.571,
+          "first_pit_mae_laps": 9.26,
+          "first_pit_within_5_laps": 0.381,
+          "plans_with_stint_under_8_laps": 0.0,
+          "plans_with_middle_stint_under_12_laps": 0.0
+        },
+        "dry_races": {
+          "races": 17,
+          "stop_count_accuracy": 0.647,
+          "first_pit_mae_laps": 6.88,
+          "first_pit_within_5_laps": 0.412,
+          "plans_with_stint_under_8_laps": 0.0,
+          "plans_with_middle_stint_under_12_laps": 0.0
+        },
+        "undisturbed_races": {
+          "races": 3,
+          "stop_count_accuracy": 1.0,
+          "first_pit_mae_laps": 7.33,
+          "first_pit_within_5_laps": 0.333,
+          "plans_with_stint_under_8_laps": 0.0,
+          "plans_with_middle_stint_under_12_laps": 0.0
+        },
+        "median_signed_first_pit_err_dry": 3.0
+      },
+      "undercut": {
+        "all_races": {
+          "races": 21,
+          "stop_count_accuracy": 0.619,
+          "first_pit_mae_laps": 8.98,
+          "first_pit_within_5_laps": 0.476,
+          "plans_with_stint_under_8_laps": 0.0,
+          "plans_with_middle_stint_under_12_laps": 0.0
+        },
+        "dry_races": {
+          "races": 17,
+          "stop_count_accuracy": 0.706,
+          "first_pit_mae_laps": 6.82,
+          "first_pit_within_5_laps": 0.529,
+          "plans_with_stint_under_8_laps": 0.0,
+          "plans_with_middle_stint_under_12_laps": 0.0
+        },
+        "undisturbed_races": {
+          "races": 3,
+          "stop_count_accuracy": 1.0,
+          "first_pit_mae_laps": 3.0,
+          "first_pit_within_5_laps": 1.0,
+          "plans_with_stint_under_8_laps": 0.0,
+          "plans_with_middle_stint_under_12_laps": 0.0
+        },
+        "median_signed_first_pit_err_dry": 2.0
+      },
+      "undercut_and_safety_cars": {
+        "all_races": {
+          "races": 21,
+          "stop_count_accuracy": 0.619,
+          "first_pit_mae_laps": 8.4,
+          "first_pit_within_5_laps": 0.524,
+          "plans_with_stint_under_8_laps": 0.0,
+          "plans_with_middle_stint_under_12_laps": 0.0
+        },
+        "dry_races": {
+          "races": 17,
+          "stop_count_accuracy": 0.706,
+          "first_pit_mae_laps": 6.82,
+          "first_pit_within_5_laps": 0.529,
+          "plans_with_stint_under_8_laps": 0.0,
+          "plans_with_middle_stint_under_12_laps": 0.0
+        },
+        "undisturbed_races": {
+          "races": 3,
+          "stop_count_accuracy": 1.0,
+          "first_pit_mae_laps": 3.0,
+          "first_pit_within_5_laps": 1.0,
+          "plans_with_stint_under_8_laps": 0.0,
+          "plans_with_middle_stint_under_12_laps": 0.0
+        },
+        "median_signed_first_pit_err_dry": 2.0
+      }
+    },
     "strategy_backtest": {
       "all_races": {
         "races": 21,
         "stop_count_accuracy": 0.571,
-        "first_pit_mae_laps": 9.69,
-        "first_pit_within_5_laps": 0.381
+        "first_pit_mae_laps": 9.26,
+        "first_pit_within_5_laps": 0.381,
+        "plans_with_stint_under_8_laps": 0.0,
+        "plans_with_middle_stint_under_12_laps": 0.0
       },
       "dry_races": {
         "races": 17,
         "stop_count_accuracy": 0.647,
-        "first_pit_mae_laps": 7.41,
-        "first_pit_within_5_laps": 0.412
+        "first_pit_mae_laps": 6.88,
+        "first_pit_within_5_laps": 0.412,
+        "plans_with_stint_under_8_laps": 0.0,
+        "plans_with_middle_stint_under_12_laps": 0.0
       },
       "undisturbed_races": {
         "races": 3,
         "stop_count_accuracy": 1.0,
         "first_pit_mae_laps": 7.33,
-        "first_pit_within_5_laps": 0.333
+        "first_pit_within_5_laps": 0.333,
+        "plans_with_stint_under_8_laps": 0.0,
+        "plans_with_middle_stint_under_12_laps": 0.0
       },
       "median_signed_first_pit_err_dry": 3.0
     },
     "feature_importance_gain": {
-      "Circuit": 0.373,
-      "TyreLife": 0.31,
-      "RaceProgress": 0.088,
-      "AirTemp": 0.079,
-      "GapAhead": 0.064,
-      "TrackTemp": 0.039,
-      "Season": 0.024,
-      "Compound": 0.015,
+      "Circuit": 0.379,
+      "TyreLife": 0.3,
+      "RaceProgress": 0.085,
+      "AirTemp": 0.082,
+      "GapAhead": 0.065,
+      "TrackTemp": 0.034,
+      "Season": 0.026,
+      "Compound": 0.02,
       "FreshTyre": 0.007
+    },
+    "safety_cars": {
+      "pooled": {
+        "lap1": 0.2308,
+        "per_lap": 0.0178,
+        "any": 0.714
+      },
+      "cheap_stop_ratio": {
+        "SC": 0.73,
+        "VSC": 0.771
+      },
+      "vsc_share": 0.487
     }
   },
   "corner_model": {
-    "mae_s": 0.0738,
-    "r2": 0.323,
-    "baseline_median_mae_s": 0.0943,
-    "rows": 5968,
-    "sessions": 25,
+    "mae_s": 0.0476,
+    "r2": 0.532,
+    "baseline_median_mae_s": 0.0747,
+    "rows": 22361,
+    "sessions": 90,
     "feature_importance_gain": {
-      "d_min_speed": 0.339,
-      "seg_length": 0.111,
-      "ref_min_speed": 0.109,
-      "d_entry_speed": 0.105,
-      "ref_entry_speed": 0.088,
-      "d_exit_speed": 0.086,
-      "d_throttle_on": 0.055,
-      "d_brake_point": 0.046,
-      "d_full_throttle": 0.042,
-      "d_coast": 0.02
+      "d_min_speed": 0.312,
+      "d_entry_speed": 0.123,
+      "seg_length": 0.123,
+      "ref_min_speed": 0.119,
+      "ref_entry_speed": 0.092,
+      "d_exit_speed": 0.075,
+      "d_brake_point": 0.071,
+      "d_full_throttle": 0.043,
+      "d_throttle_on": 0.031,
+      "d_coast": 0.012
     }
   }
 }

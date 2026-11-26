@@ -61,6 +61,23 @@ def test_start_lap_dependence_is_used():
     assert best["sequence"] == ["SOFT", "HARD"] and best["pit_laps"][0] <= 26
 
 
+def test_best_plan_of_every_stop_count_is_listed():
+    """Regression: re-orderings of the fastest plan used to fill the whole top-k, hiding the other
+    stop counts and with them the 'alternative' advice (6 of 26 real circuits)."""
+    cm, _ = toy_cm()
+    res = S.enumerate_strategies(cm, pit_loss=20)
+    assert {r["stops"] for r in res} == {1, 2, 3} and len(res) <= 30
+    times = [r["total_time_loss"] for r in res]
+    assert times == sorted(times) and res[0]["gap_to_best"] == 0
+    text = S.recommendation_text(res, S.pit_windows(res[0], cm, 20), None)
+    alt = [t for t in text if "alternative" in t]
+    assert alt and "safety car" in alt[0]          # alternative has more stops than the 1-stop best
+    cheap = S.enumerate_strategies(cm, pit_loss=2)  # cheap stops: the best plan stops more often
+    assert cheap[0]["stops"] > min(r["stops"] for r in cheap)
+    text = S.recommendation_text(cheap, S.pit_windows(cheap[0], cm, 2), None)
+    assert "track position" in text[-1]             # alternative with fewer stops: different reason
+
+
 def test_stint_cap_respected():
     cm, _ = toy_cm()
     for r in S.enumerate_strategies(cm, pit_loss=20):
@@ -91,6 +108,67 @@ def test_tyre_beyond_trusted_range_must_stop():
     assert res[0]["stints"][0]["laps"] == 0   # box immediately
 
 
+def toy_cm_with_deficits(total=50, cap=45, undercut=0.0):
+    curves = {"SOFT": 0.0 + 0.10 * np.arange(1, total + 1), "MEDIUM": 0.3 + 0.06 * np.arange(1, total + 1),
+              "HARD": 0.6 + 0.03 * np.arange(1, total + 1)}
+    starts = np.arange(1, total + 1)
+    grids = {c: np.tile(v[None, :], (total, 1)) for c, v in curves.items()}
+    tables = {c: S.cost_table(g, total, starts, cap) for c, g in grids.items()}
+    deficits = {c: S.deficit_table(g, total, starts, cap) for c, g in grids.items()}
+    return S.CostModel(tables, total, deficits=deficits, undercut=undercut)
+
+
+def test_tyre_deficit_ignores_fuel_burn():
+    """Regression: the undercut compares your worn tyre with a NEW one on the same lap. The
+    deficit must be the tyre-age effect only, not mixed with the fuel burnt during the stint."""
+    total = 50
+    starts = np.arange(1, total + 1)
+    age = np.arange(1, total + 1)
+    grid = np.array([0.1 * age - 0.05 * (s + age - 1) for s in starts])   # tyre wear minus fuel burn
+    D = S.deficit_table(grid, total, starts, cap=45)
+    assert np.isclose(D[10, 20], 0.1 * 19) and np.isclose(D[30, 5], 0.1 * 4)
+
+
+def test_undercut_pressure_brings_stops_forward():
+    """Teams stop earlier than the tyre-optimal lap to avoid being undercut. With undercut
+    pressure on, the same plan's stop must come earlier, never later."""
+    plain = S.enumerate_strategies(toy_cm_with_deficits(), pit_loss=20, max_stops=1)[0]
+    pressed = S.enumerate_strategies(toy_cm_with_deficits(undercut=3.0), pit_loss=20, max_stops=1)
+    same = next(r for r in pressed if r["sequence"] == plain["sequence"])
+    assert same["pit_laps"][0] < plain["pit_laps"][0]
+
+
+def test_safety_car_simulation_rewards_flexibility():
+    cm = toy_cm_with_deficits()
+    plans = S.distinct_plans(S.enumerate_strategies(cm, pit_loss=20))
+    quiet = S.SafetyCarModel(lap1=0, per_lap=0, vsc_share=0.4, durations={"SC": [4], "VSC": [2]}, cheap={"SC": 0.6, "VSC": 0.7})
+    sim = S.simulate_safety_cars(cm, plans, 20, quiet, n_races=200)
+    for p in sim["plans"]:   # no safety cars: every race is the plan as computed
+        base = next(s for s in plans if s["sequence"] == p["sequence"])["total_time_loss"]
+        assert abs(p["expected_loss"] - base) < 0.01 and p["p10"] == p["p90"]
+    busy = S.SafetyCarModel(lap1=0.3, per_lap=0.05, vsc_share=0.4, durations={"SC": [4], "VSC": [2]}, cheap={"SC": 0.6, "VSC": 0.7})
+    sim2 = S.simulate_safety_cars(cm, plans, 20, busy, n_races=500)
+    assert abs(sum(p["win_rate"] for p in sim2["plans"]) - 1) < 1e-9
+    for p in sim2["plans"]:  # reacting to a safety car can only save time
+        assert p["expected_loss"] <= next(q for q in sim["plans"] if q["sequence"] == p["sequence"])["expected_loss"] + 1e-9
+    assert any(p["p10"] < p["p90"] for p in sim2["plans"] if p["stops"])
+
+
+def test_box_now_under_a_safety_car():
+    """Mid-stint, the plan says extend; once a safety car makes this lap's stop cheap, box now."""
+    cm = toy_cm_with_deficits()
+    curve = 0.0 + 0.10 * np.arange(1, 51)
+    row = np.concatenate([[0.0], np.cumsum(curve[10:40])])          # soft with 10 laps on it, 30 left
+    cur = S.CurrentState(laps_completed=20, compound="SOFT", tyre_age=10, used_compounds=("SOFT",))
+    normal = S.enumerate_strategies(S.CostModel(cm.tables, 50, row), 20, current=cur)[0]
+    assert normal["stints"][0]["laps"] > 0                           # not boxing this lap
+    sc_row = row.copy()
+    sc_row[0] = -(20 - 12)                                            # stop now costs 12 s, not 20 s
+    sc = S.enumerate_strategies(S.CostModel(cm.tables, 50, sc_row), 20, current=cur)
+    assert sc[0]["stints"][0]["laps"] == 0
+    assert "BOX THIS LAP" in S.recommendation_text(sc, S.pit_windows(sc[0], S.CostModel(cm.tables, 50, sc_row), 20, current=cur), cur)[0]
+
+
 def synthetic_table(n=3000, seed=1):
     rng = np.random.default_rng(seed)
     df = pd.DataFrame({"Compound": rng.choice(["SOFT", "MEDIUM", "HARD"], n), "TyreLife": rng.integers(1, 40, n),
@@ -99,8 +177,11 @@ def synthetic_table(n=3000, seed=1):
                        "GapAhead": rng.uniform(0, 3, n), "RaceProgress": rng.uniform(0, 1, n),
                        "Driver": rng.choice(["X", "Y"], n), "Stint": 1})
     rate = df["Compound"].map({"SOFT": 0.1, "MEDIUM": 0.06, "HARD": 0.03})
+    offset = df["Compound"].map({"SOFT": -0.2, "MEDIUM": -0.1, "HARD": 0.0})   # new softs are quicker
     dirty_air = 0.4 * np.clip(1.5 - df["GapAhead"], 0, None)
-    df["Delta"] = rate * df["TyreLife"] + dirty_air + rng.normal(0, 0.4, n)  # noisy on purpose
+    df["Delta"] = offset + rate * df["TyreLife"] + dirty_air + rng.normal(0, 0.4, n)  # noisy on purpose
+    df["LapNumber"] = rng.integers(2, 60, n)
+    df["LapTime_s"] = 90 + df["Delta"] - 0.05 * df["LapNumber"]                     # + fuel burn
     return df
 
 
@@ -119,3 +200,7 @@ def test_lightgbm_curve_is_monotone_and_beats_baseline():
     cv = T.cross_validate(df, n_splits=3)
     assert cv["lightgbm_binned"] < cv["lightgbm"]             # averaging removes lap noise
     assert cv["lightgbm"] < cv["linear_per_compound"]          # learns the dirty-air effect
+    off = T.compound_offsets(df)                               # recovers the planted compound offsets
+    assert abs(off["SOFT"] + 0.2) < 0.1 and abs(off["MEDIUM"] + 0.1) < 0.1 and off["HARD"] == 0
+    with_off = T.TyreModel(T.fit_lgbm(df, cats, off), cats, offsets=off)
+    assert np.all(np.diff(with_off.curve("A", "SOFT", 2025, 35, 25, 39)) >= -1e-9)   # still monotone

@@ -22,6 +22,9 @@ relative gain, not an exact lap time.
 """
 from __future__ import annotations
 
+import queue
+import threading
+from concurrent.futures import Future
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -30,6 +33,39 @@ from scipy.optimize import linprog
 
 BIN_M = 20.0
 FULL_THROTTLE = 95.0
+
+
+# --------------------------------------------------------------------------- solver thread
+# SciPy's bundled HiGHS keeps per-thread state, and on Windows it corrupts memory when a thread
+# that has run a solve exits (access violation / heap corruption that kills the process).
+# Web servers run requests on pooled worker threads that come and go (anyio retires idle ones
+# after ~10 s), so every solve goes through ONE daemon thread that lives as long as the process.
+# A solve takes well under 0.1 s, so running them one at a time costs nothing noticeable.
+_jobs: queue.SimpleQueue = queue.SimpleQueue()
+_solver_lock = threading.Lock()
+_solver: threading.Thread | None = None
+
+
+def _solver_loop() -> None:
+    while True:
+        fn, args, kwargs, fut = _jobs.get()
+        if not fut.set_running_or_notify_cancel():
+            continue
+        try:
+            fut.set_result(fn(*args, **kwargs))
+        except BaseException as exc:  # keep the loop alive whatever happens in one solve
+            fut.set_exception(exc)
+
+
+def _on_solver_thread(fn, *args, **kwargs):
+    global _solver
+    with _solver_lock:
+        if _solver is None or not _solver.is_alive():
+            _solver = threading.Thread(target=_solver_loop, name="highs-solver", daemon=True)
+            _solver.start()
+    fut: Future = Future()
+    _jobs.put((fn, args, kwargs, fut))
+    return fut.result()
 
 
 @dataclass
@@ -150,7 +186,8 @@ def _solve(bins, g, r: ErsRules, mode: str, extra_energy_j: float = 0.0):
         A.append(net[-1][None, :])
         b.append(np.array([mguh_cum[-1] + extra_energy_j]))
     bounds = [(0, ub) for ub in np.concatenate([e_cap, c_cap, h_cap])]
-    res = linprog(cost, A_ub=np.vstack(A), b_ub=np.concatenate(b), bounds=bounds, method="highs")
+    res = _on_solver_thread(linprog, cost, A_ub=np.vstack(A), b_ub=np.concatenate(b), bounds=bounds,
+                            method="highs")
     if not res.success:
         raise RuntimeError(f"ERS optimisation failed: {res.message}")
     x = res.x
@@ -159,8 +196,9 @@ def _solve(bins, g, r: ErsRules, mode: str, extra_energy_j: float = 0.0):
     return e, c, h, soc, -res.fun, soc0
 
 
-def _naive(bins, g, r: ErsRules, mode: str):
-    """Deploy at full power from the start of every straight until energy runs out; harvest all braking."""
+def _naive(bins, g, r: ErsRules, mode: str) -> tuple[float, np.ndarray]:
+    """Deploy at full power from the start of every straight until energy runs out; harvest all braking.
+    Returns the lap time it gains and the energy deployed per bin (J)."""
     full = (bins["mode"] == "full").to_numpy()
     brake = (bins["mode"] == "brake").to_numpy()
     dt, v = bins["dt"].to_numpy(), bins["v"].to_numpy()
@@ -182,7 +220,7 @@ def _naive(bins, g, r: ErsRules, mode: str):
         left -= e[i]
         if left <= 0:
             break
-    return float((g * r.eta_deploy * e).sum())
+    return float((g * r.eta_deploy * e).sum()), e
 
 
 def _zones(bins, values, kind, labeler, min_kj=20.0):
@@ -221,7 +259,7 @@ def optimise_lap(lap: pd.DataFrame, rules: ErsRules, mode: str = "race",
     bins = build_bins(lap)
     g = energy_value(bins, rules)
     e, c, h, soc, gain, soc0 = _solve(bins, g, rules, mode)
-    naive_gain = _naive(bins, g, rules, mode)
+    naive_gain, naive_e = _naive(bins, g, rules, mode)
     # Sensitivity: how much is 100 kJ more harvest worth? (finite difference, race mode only)
     value_100kj = None
     if mode == "race":
@@ -239,6 +277,8 @@ def optimise_lap(lap: pd.DataFrame, rules: ErsRules, mode: str = "race",
     trace = pd.DataFrame({
         "distance": bins["start"].round(1), "speed_kmh": (bins["v"] * 3.6).round(1),
         "deploy_kw": (e / dt / 1e3).round(1), "harvest_kw": ((c + h) / dt / 1e3).round(1),
+        "harvest_brake_kw": (h / dt / 1e3).round(1), "harvest_clip_kw": (c / dt / 1e3).round(1),
+        "naive_deploy_kw": (naive_e / dt / 1e3).round(1),
         "soc_mj": (soc / 1e6).round(3), "mode": bins["mode"],
         "value_ms_per_100kj": (g * 1e5 * 1e3).round(3),
     })

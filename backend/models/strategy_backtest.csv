@@ -1,22 +1,22 @@
-race,neutralised,neutralised_before_stops,wet,actual_stops_mode,actual_first_pit_median,rec_stops,rec_first_pit,rec_sequence,stops_match,first_pit_err,signed_first_pit_err
-2026 R01 Australian Grand Prix,True,True,False,1,17.0,2,20,MEDIUM-HARD-HARD,False,3.0,3.0
-2026 R02 Chinese Grand Prix,True,True,False,1,10.0,1,26,SOFT-HARD,True,16.0,16.0
-2026 R03 Japanese Grand Prix,True,True,False,1,21.5,2,13,MEDIUM-HARD-HARD,False,8.5,-8.5
-2026 R04 Miami Grand Prix,True,True,False,1,27.0,1,28,MEDIUM-HARD,True,1.0,1.0
-2026 R05 Canadian Grand Prix,True,True,True,1,29.5,1,28,MEDIUM-HARD,True,1.5,-1.5
-2026 R06 Monaco Grand Prix,True,True,False,4,39.0,2,29,MEDIUM-HARD-HARD,False,10.0,-10.0
-2026 R07 Barcelona Grand Prix,True,False,False,2,12.5,2,24,MEDIUM-HARD-HARD,True,11.5,11.5
-2026 R08 Austrian Grand Prix,True,False,False,2,18.5,2,24,MEDIUM-HARD-HARD,True,5.5,5.5
-2026 R09 British Grand Prix,True,True,False,2,24.0,1,27,MEDIUM-HARD,False,3.0,3.0
-2026 R10 Belgian Grand Prix,True,True,False,1,19.0,1,20,MEDIUM-HARD,True,1.0,1.0
-2026 R11 Hungarian Grand Prix,True,False,False,2,19.0,2,24,MEDIUM-HARD-HARD,True,5.0,5.0
-2026 R12 Dutch Grand Prix,True,False,True,3,2.0,1,33,SOFT-HARD,False,31.0,31.0
-2026 R13 Italian Grand Prix,True,True,False,1,3.0,1,26,SOFT-HARD,True,23.0,23.0
-2026 R14 Spanish Grand Prix,True,True,False,1,14.0,1,28,MEDIUM-HARD,True,14.0,14.0
-2026 R15 Azerbaijan Grand Prix,True,True,False,2,30.5,1,25,MEDIUM-HARD,False,5.5,-5.5
-2026 R16 Bahrain Grand Prix,True,False,True,3,1.0,1,28,MEDIUM-HARD,False,27.0,27.0
-2026 R17 Singapore Grand Prix,True,True,False,1,30.5,1,32,MEDIUM-HARD,True,1.5,1.5
-2026 R18 United States Grand Prix,True,True,False,1,19.0,1,28,MEDIUM-HARD,True,9.0,9.0
-2026 R19 Mexico City Grand Prix,True,True,False,2,27.5,1,30,MEDIUM-HARD,False,2.5,2.5
-2026 R20 São Paulo Grand Prix,False,False,True,3,16.0,1,34,MEDIUM-HARD,False,18.0,18.0
-2026 R21 Las Vegas Grand Prix,True,True,False,1,19.0,1,25,SOFT-HARD,True,6.0,6.0
+race,neutralised,neutralised_before_stops,wet,actual_stops_mode,actual_first_pit_median,rec_stops,rec_first_pit,rec_sequence,rec_shortest_stint,rec_shortest_middle,stops_match,first_pit_err,signed_first_pit_err
+2026 R01 Australian Grand Prix,True,True,False,1,17.0,2,19,MEDIUM-HARD-HARD,19,19.0,False,2.0,2.0
+2026 R02 Chinese Grand Prix,True,True,False,1,10.0,1,18,MEDIUM-HARD,18,,True,8.0,8.0
+2026 R03 Japanese Grand Prix,True,True,False,1,21.5,2,14,MEDIUM-HARD-HARD,14,19.0,False,7.5,-7.5
+2026 R04 Miami Grand Prix,True,True,False,1,27.0,1,28,MEDIUM-HARD,28,,True,1.0,1.0
+2026 R05 Canadian Grand Prix,True,True,True,1,29.5,1,28,MEDIUM-HARD,28,,True,1.5,-1.5
+2026 R06 Monaco Grand Prix,True,True,False,4,39.0,2,30,MEDIUM-HARD-HARD,24,24.0,False,9.0,-9.0
+2026 R07 Barcelona Grand Prix,True,False,False,2,12.5,2,24,MEDIUM-MEDIUM-HARD,20,22.0,True,11.5,11.5
+2026 R08 Austrian Grand Prix,True,False,False,2,18.5,2,24,MEDIUM-MEDIUM-HARD,23,24.0,True,5.5,5.5
+2026 R09 British Grand Prix,True,True,False,2,24.0,1,27,MEDIUM-HARD,25,,False,3.0,3.0
+2026 R10 Belgian Grand Prix,True,True,False,1,19.0,1,22,MEDIUM-HARD,22,,True,3.0,3.0
+2026 R11 Hungarian Grand Prix,True,False,False,2,19.0,2,24,MEDIUM-MEDIUM-HARD,22,24.0,True,5.0,5.0
+2026 R12 Dutch Grand Prix,True,False,True,3,2.0,1,33,SOFT-HARD,33,,False,31.0,31.0
+2026 R13 Italian Grand Prix,True,True,False,1,3.0,1,26,SOFT-HARD,26,,True,23.0,23.0
+2026 R14 Spanish Grand Prix,True,True,False,1,14.0,1,26,SOFT-HARD,26,,True,12.0,12.0
+2026 R15 Azerbaijan Grand Prix,True,True,False,2,30.5,1,25,MEDIUM-HARD,25,,False,5.5,-5.5
+2026 R16 Bahrain Grand Prix,True,False,True,3,1.0,1,28,MEDIUM-HARD,27,,False,27.0,27.0
+2026 R17 Singapore Grand Prix,True,True,False,1,30.5,1,27,SOFT-HARD,27,,True,3.5,-3.5
+2026 R18 United States Grand Prix,True,True,False,1,19.0,1,28,MEDIUM-HARD,28,,True,9.0,9.0
+2026 R19 Mexico City Grand Prix,True,True,False,2,27.5,1,30,SOFT-HARD,30,,False,2.5,2.5
+2026 R20 São Paulo Grand Prix,False,False,True,3,16.0,1,34,MEDIUM-HARD,34,,False,18.0,18.0
+2026 R21 Las Vegas Grand Prix,True,True,False,1,19.0,1,25,SOFT-HARD,25,,True,6.0,6.0
