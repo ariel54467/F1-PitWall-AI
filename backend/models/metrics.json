@@ -1,0 +1,97 @@
+{
+  "tyre_model": {
+    "seasons": [
+      2023,
+      2024,
+      2025,
+      2026
+    ],
+    "raw_laps": 101988,
+    "clean_laps": 75183,
+    "races": 85,
+    "features": [
+      "Compound",
+      "TyreLife",
+      "Circuit",
+      "Season",
+      "TrackTemp",
+      "AirTemp",
+      "FreshTyre",
+      "GapAhead",
+      "RaceProgress"
+    ],
+    "cross_validation": {
+      "lightgbm": 0.5745,
+      "lightgbm_binned": 0.5381,
+      "linear_per_compound": 0.6113,
+      "linear_per_compound_binned": 0.577,
+      "linear_per_circuit_compound": 0.6094,
+      "linear_per_circuit_compound_binned": 0.5718
+    },
+    "temporal_holdout": {
+      "train_seasons": [
+        2023,
+        2024,
+        2025
+      ],
+      "test_season": 2026,
+      "lightgbm": 0.6438,
+      "lightgbm_binned": 0.6043,
+      "linear_per_compound": 0.6761,
+      "linear_per_compound_binned": 0.6309,
+      "linear_per_circuit_compound": 0.6819,
+      "linear_per_circuit_compound_binned": 0.6384
+    },
+    "strategy_backtest": {
+      "all_races": {
+        "races": 21,
+        "stop_count_accuracy": 0.571,
+        "first_pit_mae_laps": 9.69,
+        "first_pit_within_5_laps": 0.381
+      },
+      "dry_races": {
+        "races": 17,
+        "stop_count_accuracy": 0.647,
+        "first_pit_mae_laps": 7.41,
+        "first_pit_within_5_laps": 0.412
+      },
+      "undisturbed_races": {
+        "races": 3,
+        "stop_count_accuracy": 1.0,
+        "first_pit_mae_laps": 7.33,
+        "first_pit_within_5_laps": 0.333
+      },
+      "median_signed_first_pit_err_dry": 3.0
+    },
+    "feature_importance_gain": {
+      "Circuit": 0.373,
+      "TyreLife": 0.31,
+      "RaceProgress": 0.088,
+      "AirTemp": 0.079,
+      "GapAhead": 0.064,
+      "TrackTemp": 0.039,
+      "Season": 0.024,
+      "Compound": 0.015,
+      "FreshTyre": 0.007
+    }
+  },
+  "corner_model": {
+    "mae_s": 0.0738,
+    "r2": 0.323,
+    "baseline_median_mae_s": 0.0943,
+    "rows": 5968,
+    "sessions": 25,
+    "feature_importance_gain": {
+      "d_min_speed": 0.339,
+      "seg_length": 0.111,
+      "ref_min_speed": 0.109,
+      "d_entry_speed": 0.105,
+      "ref_entry_speed": 0.088,
+      "d_exit_speed": 0.086,
+      "d_throttle_on": 0.055,
+      "d_brake_point": 0.046,
+      "d_full_throttle": 0.042,
+      "d_coast": 0.02
+    }
+  }
+}
