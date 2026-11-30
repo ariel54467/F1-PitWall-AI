@@ -415,10 +415,10 @@ def circuit_corners(session: Session, ref_lap: pd.DataFrame) -> pd.DataFrame:
                          "Distance": float(ref_lap["Distance"].iloc[i]), "X": p[0], "Y": p[1],
                          "Angle": c.get("angle", 0.0)})
         return pd.DataFrame(rows).sort_values("Distance").reset_index(drop=True)
-    return _corners_from_speed(ref_lap)
+    return corners_from_speed(ref_lap)
 
 
-def _corners_from_speed(ref_lap: pd.DataFrame, min_drop_kmh: float = 25.0) -> pd.DataFrame:
+def corners_from_speed(ref_lap: pd.DataFrame, min_drop_kmh: float = 25.0) -> pd.DataFrame:
     from scipy.signal import find_peaks
 
     v = ref_lap["Speed"].to_numpy()

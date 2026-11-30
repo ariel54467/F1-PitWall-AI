@@ -11,9 +11,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import services
-from app.api import ers, sessions, telemetry, tyres, upload
+from app.api import ers, live, sessions, telemetry, tyres, upload
 from app.config import CORS_ORIGINS
 from app.data import loader, openf1
+from app.live.service import service as live_service
 from app.ml.corner_model import MODEL_PATH as CORNER_MODEL_PATH
 from app.ml.tyre_model import MODEL_PATH as TYRE_MODEL_PATH
 
@@ -62,13 +63,14 @@ def start_warmup() -> None:
 async def lifespan(_app):
     start_warmup()
     yield
+    live_service.stop()   # free the game's UDP port
 
 
 app = FastAPI(title="PitWall AI", version="1.0.0", default_response_class=SafeJSONResponse, lifespan=lifespan,
               description="F1 tyre strategy, driving coach and ERS optimiser built on OpenF1 data.")
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
-for module in (sessions, tyres, telemetry, ers, upload):
+for module in (sessions, tyres, telemetry, ers, upload, live):
     app.include_router(module.router)
 
 

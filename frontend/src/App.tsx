@@ -9,8 +9,10 @@ const TyreStrategy = lazy(() => import("./pages/TyreStrategy"));
 const DrivingCoach = lazy(() => import("./pages/DrivingCoach"));
 const Ers = lazy(() => import("./pages/Ers"));
 const Upload = lazy(() => import("./pages/Upload"));
+const Live = lazy(() => import("./pages/Live"));
 
 const NAV = [
+  { to: "/live", label: "Live engineer" },
   { to: "/tyres", label: "Tyre strategy" },
   { to: "/coach", label: "Driving coach" },
   { to: "/ers", label: "ERS" },
@@ -44,6 +46,7 @@ export default function App() {
             <Route path="/coach" element={<DrivingCoach />} />
             <Route path="/ers" element={<Ers />} />
             <Route path="/upload" element={<Upload />} />
+            <Route path="/live" element={<Live />} />
           </Routes>
         </Suspense>
       </main>

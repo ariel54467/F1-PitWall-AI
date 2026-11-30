@@ -81,13 +81,13 @@ export function ErrorBox({ error }: { error: unknown }) {
 }
 
 export function Tabs<T extends string>({ value, onChange, options, label }: {
-  value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; label?: string;
+  value: T; onChange: (v: T) => void; options: { value: T; label: string; disabled?: boolean; title?: string }[]; label?: string;
 }) {
   return (
     <div className="inline-flex flex-wrap gap-1 rounded-lg border border-edge bg-ink p-1" role="tablist" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)}
-          className={`tab ${value === o.value ? "tab-active" : ""}`}>
+          disabled={o.disabled} title={o.title} className={`tab ${value === o.value ? "tab-active" : ""} disabled:cursor-not-allowed disabled:opacity-40`}>
           {o.label}
         </button>
       ))}

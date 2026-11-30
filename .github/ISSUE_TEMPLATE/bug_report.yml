@@ -1,0 +1,58 @@
+name: Bug report
+description: Something doesn't work, or the engineer got something wrong
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Live engineer (the game)
+        - Talking to the engineer (voice or AI)
+        - Tyre strategy
+        - Driving coach
+        - ERS
+        - Upload data
+        - Setup / running it
+        - The online demo
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For the live engineer, quote what it said if you can (the Team radio list keeps it).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Start a 25% race at ...
+        2. On lap 5, say "box this lap for softs"
+        3. ...
+  - type: input
+    id: game
+    attributes:
+      label: Game and platform (live engineer only)
+      placeholder: F1 25 on PC, UDP format 2025, 60 Hz, port 20777
+  - type: dropdown
+    id: engineer
+    attributes:
+      label: Which engineer answered (live engineer only)
+      options:
+        - Not relevant
+        - Basic engineer (no API key)
+        - AI engineer (Claude)
+  - type: input
+    id: env
+    attributes:
+      label: OS and browser
+      placeholder: Windows 11, Edge 142
+  - type: textarea
+    id: logs
+    attributes:
+      label: Errors or logs
+      description: The server window's output, or the browser console (F12). Remove anything private, such as an API key.
+      render: text

@@ -13,8 +13,11 @@ function Stop-WithError([string]$message) {
     Write-Host $message -ForegroundColor Red
     exit 1
 }
+# Asks .NET rather than Get-NetTCPConnection, which can take several seconds per call: Find-Port
+# may test dozens of ports, and the browser wait below tests one every half second.
 function Test-Listening([int]$port) {
-    [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)
+    $listeners = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+    [bool]($listeners | Where-Object { $_.Port -eq $port })
 }
 function Test-PortFree([int]$port) {
     try {

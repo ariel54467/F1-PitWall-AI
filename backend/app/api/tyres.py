@@ -98,9 +98,12 @@ def _extended(grid: np.ndarray, cap: int) -> np.ndarray:
 
 def build_cost_model(tm: TyreModel, req: StrategyRequest, current: S.CurrentState | None,
                      pit_loss: float = DEFAULT_PIT_LOSS, sc_loss: float | None = None,
-                     undercut: float | None = None, extend: bool = False) -> S.CostModel:
+                     undercut: float | None = None, extend: bool = False,
+                     stint_limits: dict[str, int] | None = None, current_limit: int | None = None) -> S.CostModel:
     """Cost tables for every compound (and the current tyre in live mode). extend=True allows
-    stints past the caps, with degradation extrapolated (for scoring real strategies)."""
+    stints past the caps, with degradation extrapolated (for scoring real strategies).
+    stint_limits caps the length of a new set of a compound, and current_limit how many more laps
+    the current set may run (the live engineer measures both from the game's tyre wear)."""
     n = req.total_laps
     starts = np.arange(1, n + 1)
     args = (req.circuit, req.season, req.track_temp, req.air_temp, n)
@@ -108,6 +111,8 @@ def build_cost_model(tm: TyreModel, req: StrategyRequest, current: S.CurrentStat
     tables, deficits = {}, {}
     for comp in dict.fromkeys(req.compounds + ([current.compound] if current else [])):
         cap = min(tm.stint_cap(req.circuit, comp), n)
+        if stint_limits and comp in stint_limits and not extend:
+            cap = max(1, min(cap, int(stint_limits[comp])))
         if extend:
             grid = _extended(tm.lap_grid(req.circuit, comp, *args[1:], starts=starts, max_age=n), cap)
             cap = n
@@ -122,6 +127,8 @@ def build_cost_model(tm: TyreModel, req: StrategyRequest, current: S.CurrentStat
         remaining = n - start + 1
         trusted = max(tm.stint_cap(req.circuit, current.compound), current.tyre_age + 3) - current.tyre_age
         k = max(0, min(trusted, remaining))
+        if current_limit is not None:
+            k = min(k, max(0, int(current_limit)))
         row = np.full(remaining + 1, S.INF)
         row[0] = 0.0
         cur_def = np.zeros(remaining + 1)
@@ -139,7 +146,8 @@ def build_cost_model(tm: TyreModel, req: StrategyRequest, current: S.CurrentStat
 
 
 def run_strategy(tm: TyreModel, req: StrategyRequest, undercut: float | None = None, simulate: bool = True,
-                 min_stint: int | None = None) -> dict:
+                 min_stint: int | None = None, stint_limits: dict[str, int] | None = None,
+                 current_limit: int | None = None) -> dict:
     min_stint = min_stint or getattr(tm, "min_stint", 3)
     current = S.CurrentState(req.current.laps_completed, req.current.compound, req.current.tyre_age,
                              tuple(req.current.used_compounds), req.current.sc_now) if req.current else None
@@ -147,7 +155,8 @@ def run_strategy(tm: TyreModel, req: StrategyRequest, undercut: float | None = N
         raise HTTPException(400, "laps_completed must be smaller than total_laps")
     pit_loss = req.pit_loss or tm.pit_loss.get(req.circuit, DEFAULT_PIT_LOSS)
     sc_loss = sc_pit_loss(tm, pit_loss)
-    cm = build_cost_model(tm, req, current, pit_loss, sc_loss, undercut)
+    cm = build_cost_model(tm, req, current, pit_loss, sc_loss, undercut,
+                          stint_limits=stint_limits, current_limit=current_limit)
     strategies = S.enumerate_strategies(cm, pit_loss, req.max_stops, min_stint=min_stint, current=current)
     windows = S.pit_windows(strategies[0], cm, pit_loss, req.window_tolerance, current, min_stint) if strategies else []
     recs = S.recommendation_text(strategies, windows, current)
@@ -261,9 +270,25 @@ async def stints(file: UploadFile = File(...), circuit: str = Form(...), season:
     total = total_laps or int(df["Lap"].max())
     df["FuelCorrected"] = df["LapTime"] - FUEL_EFFECT_S_PER_KG * features.fuel_remaining_kg(df["Lap"], total)
 
-    results, ratios = [], {}
     if "Green" in df:  # optional column: 1 for green-flag laps, 0 for SC/VSC/yellow
         df = df[df["Green"].astype(str).str.lower().isin(["1", "true", "yes"])]
+    results, scale = measure_degradation(tm, df, circuit, season, track_temp, air_temp)
+    personal = run_strategy(tm, StrategyRequest(circuit=circuit, season=season, track_temp=track_temp,
+                                                air_temp=air_temp, total_laps=max(total, 10),
+                                                deg_scale=scale)) if scale else None
+    points = to_records(df[["Lap", "Stint", "Compound", "TyreLife", "LapTime", "FuelCorrected"]])
+    return {"warnings": warnings, "stints": results, "deg_scale": scale, "points": points,
+            "personal_strategy": personal}
+
+
+def measure_degradation(tm: TyreModel, df, circuit: str, season: int, track_temp: float, air_temp: float,
+                        clip: tuple[float, float] = (0.3, 3.0)) -> tuple[list[dict], dict[str, float]]:
+    """Each stint's degradation (robust Theil-Sen slope of FuelCorrected lap time on TyreLife)
+    against what the model expects, and the per-compound multipliers that turn the model's
+    curves into this driver's (unmeasured compounds get the median: a driver and car that are
+    hard on one compound are hard on all). df: green-flag laps with Stint, Compound, TyreLife,
+    Lap, LapTime and FuelCorrected."""
+    results, ratios = [], {}
     for stint, g in df.groupby("Stint"):
         g = g[g["TyreLife"] > g["TyreLife"].min()]           # drop the out-lap
         g = g[g["LapTime"] <= 1.07 * g["LapTime"].median()]   # drop traffic/mistakes
@@ -291,13 +316,8 @@ async def stints(file: UploadFile = File(...), circuit: str = Form(...), season:
                         "slope_s_per_lap": round(slope, 3), "model_slope_s_per_lap": round(model_slope, 3),
                         "ratio": None if ratio is None else round(ratio, 2), "verdict": verdict})
 
-    scale = {c: float(np.clip(np.median(r), 0.3, 3.0)) for c, r in ratios.items()}
+    scale = {c: float(np.clip(np.median(r), *clip)) for c, r in ratios.items()}
     if scale:  # a driver/car that is hard on one compound is hard on all: fill unseen ones with the median
         typical = float(np.median(list(scale.values())))
         scale = {c: round(scale.get(c, typical), 3) for c in DRY_COMPOUNDS}
-    personal = run_strategy(tm, StrategyRequest(circuit=circuit, season=season, track_temp=track_temp,
-                                                air_temp=air_temp, total_laps=max(total, 10),
-                                                deg_scale=scale)) if scale else None
-    points = to_records(df[["Lap", "Stint", "Compound", "TyreLife", "LapTime", "FuelCorrected"]])
-    return {"warnings": warnings, "stints": results, "deg_scale": scale, "points": points,
-            "personal_strategy": personal}
+    return results, scale

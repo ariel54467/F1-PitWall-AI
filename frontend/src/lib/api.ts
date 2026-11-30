@@ -37,13 +37,27 @@ export const demoKey = (method: string, path: string, body?: unknown) =>
 
 type DemoEntry = string | [string, number];   // file name, or [file name, HTTP status] for errors
 let demoIndex: Promise<Record<string, DemoEntry>> | null = null;
+let demoSaved: Record<string, DemoEntry> = {};
 
-async function fromDemo<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Loads the list of saved answers. main.tsx waits for it, so demoHas() can answer at once. */
+export function loadDemo(): Promise<Record<string, DemoEntry>> {
   demoIndex ??= fetch(demoFile("index.json"))
     .then((r) => { if (!r.ok) throw new Error(`Demo data unavailable (${r.status})`); return r.json(); })
-    .then((m: { responses: Record<string, DemoEntry> }) => m.responses)
+    .then((m: { responses: Record<string, DemoEntry> }) => (demoSaved = m.responses))
     .catch((e) => { demoIndex = null; throw e; });
-  const entry = (await demoIndex)[demoKey(method, path, body)];
+  return demoIndex;
+}
+
+/** Whether the static demo has an answer for this request (always true on the real site). The
+ *  pages grey out choices that would ask for something it doesn't have. */
+export const demoHas = (method: string, path: string, body?: unknown) => !DEMO || demoKey(method, path, body) in demoSaved;
+/** Whether any saved request passes `test` (e.g. "some session of this weekend has drivers"). */
+export const demoHasAny = (test: (key: string) => boolean) => !DEMO || Object.keys(demoSaved).some(test);
+/** Option label suffix for a choice the demo doesn't have. */
+export const notInDemo = (saved: boolean) => (saved ? "" : " (not in demo)");
+
+async function fromDemo<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const entry = (await loadDemo())[demoKey(method, path, body)];
   if (!entry) throw new Error(DEMO_MISSING);
   const [file, status] = typeof entry === "string" ? [entry, 200] : entry;
   const res = await fetch(demoFile(`r/${file}`));
@@ -74,6 +88,10 @@ export const postJSON = <T>(path: string, body: unknown) => DEMO ? fromDemo<T>("
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   }).then((r) => handle<T>(r));
+
+export const putJSON = <T>(path: string, body: unknown) =>
+  fetch(API_BASE + path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then((r) => handle<T>(r));
 
 export const postForm = <T>(path: string, fields: Record<string, string | number | Blob | undefined | null>) => {
   if (DEMO) return Promise.reject<T>(new Error(DEMO_UPLOAD));

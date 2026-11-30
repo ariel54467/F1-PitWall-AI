@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Chart } from "../components/Chart";
 import { SessionPicker } from "../components/SessionPicker";
 import { Card, ErrorBox, Field, FileInput, Loading, Stat, Tabs } from "../components/ui";
-import { DEMO, DEMO_QUALI, fmtLap, getJSON, postForm, postJSON, signed, type DriverInfo, type LapInfo, type SessionSel } from "../lib/api";
+import { DEMO, DEMO_MISSING, DEMO_QUALI, demoHas, fmtLap, getJSON, notInDemo, postForm, postJSON, signed, type DriverInfo, type LapInfo, type SessionSel } from "../lib/api";
 import { readNum, readSessionSel, readStr, sessionSelParams, useInitialParams, useUrlSync } from "../lib/urlState";
 
 interface Summary { lap_time: number; full_throttle_pct: number; braking_pct: number; coasting_pct: number; top_speed: number; avg_speed: number; brake_events: number }
@@ -13,7 +13,7 @@ interface CornerRow {
   user_flat?: boolean; ref_flat?: boolean; [key: string]: string | number | boolean | null | undefined;
 }
 interface TracePoint { distance: number; delta: number; speed_user: number; speed_ref: number; throttle_user: number; throttle_ref: number; brake_user: number; brake_ref: number; x?: number; y?: number }
-interface Compare {
+export interface Compare {
   user: { label: string; name?: string; summary: Summary }; ref: { label: string; name?: string; summary: Summary }; lap_delta: number;
   trace: TracePoint[]; corners: CornerRow[]; markers: { label: string; distance: number; x: number; y: number }[];
   recommendations: { corner: string; time_lost: number; causes: Cause[]; headline: string }[];
@@ -37,13 +37,19 @@ export default function DrivingCoach() {
   const refLaps = useQuery({ queryKey: ["laps", sel.year, sel.round, sel.session, refDriver], enabled: ready && !!refDriver, staleTime: 3600e3,
     queryFn: () => getJSON<LapInfo[]>(`/sessions/${sel.year}/${sel.round}/${sel.session}/laps?driver=${refDriver}`) });
 
+  type Body = { year: number; round: number | null; session: string; driver: string | null; lap: number | null; ref_driver: string | null; ref_lap: number | null };
+  const body = (change: Partial<Body> = {}): Body => ({ year: sel.year, round: sel.round, session: sel.session, driver: sel.driver, lap: sel.lap, ref_driver: refDriver || null, ref_lap: refLap, ...change });
+  // Static demo: is this comparison (the current one, or with one choice changed) saved?
+  const saved = (change: Partial<Body> = {}) => demoHas("POST", "/telemetry/compare", body(change));
   const compare = useMutation({
     mutationFn: () => source === "session"
-      ? postJSON<Compare>("/telemetry/compare", { year: sel.year, round: sel.round, session: sel.session, driver: sel.driver, lap: sel.lap, ref_driver: refDriver || null, ref_lap: refLap })
+      ? postJSON<Compare>("/telemetry/compare", body())
       : postForm<Compare>("/telemetry/compare-upload", { file: file!, year: sel.year, round: sel.round!, session: sel.session, ref_driver: refDriver, ref_lap: refLap }),
     onSuccess: () => setRan(source === "session"),
   });
   const canRun = ready && (source === "session" ? !!sel.driver : !!file);
+  const inDemo = source !== "session" || !canRun || saved();   // only false in the demo, via a link
+  const refSaved = (driver: string | null) => !sel.driver || saved({ ref_driver: driver, ref_lap: null });
 
   useUrlSync({ ...sessionSelParams(sel, "", source === "session"), ref_driver: refDriver, ref_lap: refLap,
     src: source === "upload" ? "upload" : null, go: ran });
@@ -74,26 +80,32 @@ export default function DrivingCoach() {
         <div className="space-y-4">
           <div>
             <div className="label mb-2">{source === "session" ? "Lap to analyse" : "Session (circuit + reference)"}</div>
-            <SessionPicker value={sel} onChange={(v) => { setSel(v); changed(); }} showDriver={source === "session"} />
+            <SessionPicker value={sel} onChange={(v) => { setSel(v); changed(); }} showDriver={source === "session"}
+              driverSaved={(d) => saved({ driver: d, lap: null })} lapSaved={(l) => saved({ lap: l })} />
           </div>
           {source === "upload" && <FileInput onFile={(f) => { setFile(f); changed(); }} label={file ? file.name : "Choose telemetry CSV (Distance, Speed, Throttle, Brake…)"} />}
           <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             <Field label="Reference driver">
               <select className="input" value={refDriver} onChange={(e) => { setRefDriver(e.target.value); setRefLap(null); changed(); }}>
-                <option value="">Session fastest lap</option>
-                {drivers.data?.map((d) => <option key={d.driver} value={d.driver}>{d.driver} · {fmtLap(d.best_lap_s)}</option>)}
+                <option value="" disabled={!refSaved(null)}>Session fastest lap{notInDemo(refSaved(null))}</option>
+                {drivers.data?.map((d) => (
+                  <option key={d.driver} value={d.driver} disabled={!refSaved(d.driver)}>{d.driver} · {fmtLap(d.best_lap_s)}{notInDemo(refSaved(d.driver))}</option>
+                ))}
               </select>
             </Field>
             <Field label="Reference lap">
               <select className="input" value={refLap ?? ""} disabled={!refDriver} onChange={(e) => { setRefLap(e.target.value ? +e.target.value : null); changed(); }}>
                 <option value="">Fastest</option>
-                {refLaps.data?.filter((l) => l.time_s).map((l) => <option key={l.lap} value={l.lap}>L{l.lap} · {fmtLap(l.time_s)}</option>)}
+                {refLaps.data?.filter((l) => l.time_s).map((l) => (
+                  <option key={l.lap} value={l.lap} disabled={!saved({ ref_lap: l.lap })}>L{l.lap} · {fmtLap(l.time_s)}{notInDemo(saved({ ref_lap: l.lap }))}</option>
+                ))}
               </select>
             </Field>
-            <button className="btn" disabled={!canRun || compare.isPending} onClick={() => compare.mutate()}>
+            <button className="btn" disabled={!canRun || !inDemo || compare.isPending} onClick={() => compare.mutate()}>
               {compare.isPending ? "Analysing…" : "Analyse lap"}
             </button>
           </div>
+          {!inDemo && !compare.error && <p className="text-xs text-amber-300">{DEMO_MISSING}</p>}
         </div>
       </Card>
 
@@ -113,7 +125,7 @@ function CopyLink() {
   );
 }
 
-function Result({ c, shareable }: { c: Compare; shareable: boolean }) {
+export function Result({ c, shareable }: { c: Compare; shareable: boolean }) {
   const u = c.user.summary, r = c.ref.summary;
   const you = c.user.name ?? "You", ref = c.ref.name ?? "Reference";
   const [focus, setFocus] = useState<string | null>(null);

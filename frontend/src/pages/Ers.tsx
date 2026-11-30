@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Chart } from "../components/Chart";
 import { SessionPicker } from "../components/SessionPicker";
 import { Card, ErrorBox, Field, FileInput, Loading, Recommendations, SimBadge, Stat, Tabs } from "../components/ui";
-import { DEMO, DEMO_QUALI, getJSON, postForm, postJSON, type SessionSel } from "../lib/api";
+import { DEMO, DEMO_MISSING, DEMO_QUALI, demoHas, getJSON, notInDemo, postForm, postJSON, type SessionSel } from "../lib/api";
 import { readNum, readSessionSel, sessionSelParams, useInitialParams, useUrlSync } from "../lib/urlState";
 
 interface Point {
@@ -45,13 +45,19 @@ export default function Ers() {
 
   const presetValue: Preset = preset === "auto" ? (sel.year >= 2026 ? "2026" : "2022-2025") : preset;
   const custom = Object.keys(overrides).length > 0;
+  type Body = { year: number; round: number | null; session: string; driver: string | null; lap: number | null; preset: Preset; mode: string; overrides: Overrides | null };
+  const body = (change: Partial<Body> = {}): Body => ({ year: sel.year, round: sel.round, session: sel.session, driver: sel.driver, lap: sel.lap,
+    preset: presetValue, mode, overrides: custom ? overrides : null, ...change });
+  // Static demo: is this plan (the current one, or with one choice changed) saved?
+  const saved = (change: Partial<Body> = {}) => demoHas("POST", "/ers/optimise", body(change));
   const run = useMutation({
     mutationFn: () => source === "session"
-      ? postJSON<ErsResult>("/ers/optimise", { year: sel.year, round: sel.round, session: sel.session, driver: sel.driver, lap: sel.lap, preset: presetValue, mode, overrides: custom ? overrides : null })
+      ? postJSON<ErsResult>("/ers/optimise", body())
       : postForm<ErsResult>("/ers/optimise-upload", { file: file!, preset: presetValue, mode, year: sel.round ? sel.year : undefined, round: sel.round ?? undefined, session: sel.round ? sel.session : undefined, overrides: custom ? JSON.stringify(overrides) : undefined }),
     onSuccess: () => setRan(source === "session"),
   });
   const canRun = source === "session" ? !!sel.round : !!file;
+  const inDemo = source !== "session" || !canRun || saved();   // only false in the demo, via a link
   const changed = () => setRan(false);
 
   useUrlSync({ ...sessionSelParams(sel, "", source === "session"), preset: preset === "auto" ? null : preset, mode: mode === "race" ? null : mode,
@@ -76,24 +82,26 @@ export default function Ers() {
 
       <Card>
         <div className="space-y-4">
-          <SessionPicker value={sel} onChange={(v) => { setSel(v); changed(); }} showDriver={source === "session"} driverOptional={source === "session" ? "Session fastest lap" : undefined} />
+          <SessionPicker value={sel} onChange={(v) => { setSel(v); changed(); }} showDriver={source === "session"} driverOptional={source === "session" ? "Session fastest lap" : undefined}
+            driverSaved={(d) => saved({ driver: d, lap: null })} lapSaved={(l) => saved({ lap: l })} />
           {source === "upload" && <FileInput onFile={(f) => { setFile(f); changed(); }} label={file ? file.name : "Choose telemetry CSV (the session above is only used for corner names)"} />}
           <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             <Field label="Energy rules">
               <select className="input" value={preset} onChange={(e) => { setPreset(e.target.value as typeof preset); changed(); }}>
                 <option value="auto">Auto (from season): {sel.year >= 2026 ? "2026" : "2022–2025"}</option>
-                <option value="2022-2025">2022–2025: 120 kW MGU-K + MGU-H</option>
-                <option value="2026">2026: 350 kW MGU-K, no MGU-H</option>
+                <option value="2022-2025" disabled={!saved({ preset: "2022-2025" })}>2022–2025: 120 kW MGU-K + MGU-H{notInDemo(saved({ preset: "2022-2025" }))}</option>
+                <option value="2026" disabled={!saved({ preset: "2026" })}>2026: 350 kW MGU-K, no MGU-H{notInDemo(saved({ preset: "2026" }))}</option>
               </select>
             </Field>
             <Field label="Mode">
               <select className="input" value={mode} onChange={(e) => { setMode(e.target.value as typeof mode); changed(); }}>
-                <option value="race">Race (energy-neutral lap)</option>
-                <option value="quali">Qualifying (full battery, empty it)</option>
+                <option value="race" disabled={!saved({ mode: "race" })}>Race (energy-neutral lap){notInDemo(saved({ mode: "race" }))}</option>
+                <option value="quali" disabled={!saved({ mode: "quali" })}>Qualifying (full battery, empty it){notInDemo(saved({ mode: "quali" }))}</option>
               </select>
             </Field>
-            <button className="btn" disabled={!canRun || run.isPending} onClick={() => run.mutate()}>{run.isPending ? "Optimising…" : "Optimise ERS"}</button>
+            <button className="btn" disabled={!canRun || !inDemo || run.isPending} onClick={() => run.mutate()}>{run.isPending ? "Optimising…" : "Optimise ERS"}</button>
           </div>
+          {!inDemo && !run.error && <p className="text-xs text-amber-300">{DEMO_MISSING}</p>}
           <RuleKnobs preset={presetValue} overrides={overrides} onChange={(o) => { setOverrides(o); changed(); }} />
         </div>
       </Card>
@@ -115,6 +123,7 @@ function RuleKnobs({ preset, overrides, onChange }: { preset: Preset; overrides:
         What if the rules were different?{count > 0 && <span className="ml-2 text-xs font-normal text-amber-300">{count} setting{count > 1 ? "s" : ""} changed</span>}
       </summary>
       <p className="mt-2 text-xs text-muted">Start from the {preset} rules and change any of these, then optimise again. A deploy taper is optional: leave it unset to deploy at full power at any speed.</p>
+      {DEMO && <p className="mt-1 text-xs text-amber-300">Each new set of rules needs the PitWall AI server to optimise, so these are off in the static demo.</p>}
       {base && (
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {KNOBS.map((k) => {
@@ -126,7 +135,7 @@ function RuleKnobs({ preset, overrides, onChange }: { preset: Preset; overrides:
                   <span>{k.label}</span>
                   <span className={`mono normal-case ${overrides[k.key] !== undefined ? "text-amber-300" : "text-muted"}`}>{value === null ? "off" : `${value} ${k.unit}`}</span>
                 </span>
-                <input type="range" min={k.min} max={k.max} step={k.step} value={value ?? k.max}
+                <input type="range" min={k.min} max={k.max} step={k.step} value={value ?? k.max} disabled={DEMO}
                   onChange={(e) => onChange({ ...overrides, [k.key]: +e.target.value })} aria-label={k.label} />
               </label>
             );

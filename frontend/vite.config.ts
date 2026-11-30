@@ -19,7 +19,7 @@ function demoFiles(): Plugin {
       cpSync(src, join(dist, "demo"), { recursive: true });
       // GitHub Pages serves /coach from coach.html, so the app's routes (as in App.tsx) open with
       // a 200; any other path gets 404.html, and the app then routes the link itself.
-      for (const page of ["tyres", "coach", "ers", "upload", "404"]) {
+      for (const page of ["tyres", "coach", "ers", "upload", "live", "404"]) {
         copyFileSync(join(dist, "index.html"), join(dist, `${page}.html`));
       }
     },

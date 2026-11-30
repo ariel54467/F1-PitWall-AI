@@ -1,0 +1,16 @@
+name: Idea or feature request
+description: Something PitWall AI should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like it to do?
+      description: What you'd see or hear, and in which situation (for example, during a safety car in the game).
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it matter to you?
+      description: What you do today without it, and what it would change.

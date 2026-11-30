@@ -19,6 +19,10 @@ const DEMOS = [
 
 const MODULES = [
   {
+    to: "/live", title: "Live race engineer", tag: "EA SPORTS F1 game · live telemetry",
+    text: "Listens to the F1 game while you drive: re-plans your pit stops every lap from your real tyre wear and degradation, makes team calls (team orders, no double-stacking, covering undercuts, the title fight) and coaches every lap from wheel slip, brake and tyre temperatures. With a radio voice.",
+  },
+  {
     to: "/tyres", title: "Tyre strategy", tag: "LightGBM · optimiser · simulation",
     text: "Predicts lap-time loss from tyre age, compound, circuit and temperature, then searches every 1–3 stop plan for the fastest race and tests it against simulated safety cars. Includes a live mode (box now or extend?) and a backtest against real races.",
   },
@@ -63,6 +67,7 @@ export default function Home() {
         <div className="mt-6 flex flex-wrap gap-3">
           <Link to="/tyres" className="btn">Plan a race strategy</Link>
           <Link to="/coach" className="btn btn-ghost">Analyse a lap</Link>
+          <Link to="/live" className="btn btn-ghost">Live engineer (F1 game)</Link>
         </div>
         <div className="mt-6 flex flex-wrap gap-4 text-xs text-muted">
           {DEMO ? <span>API: <b className="text-amber-300">static demo (saved results)</b></span>
@@ -96,7 +101,7 @@ export default function Home() {
         </section>
       )}
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {MODULES.map((m) => (
           <Link key={m.to} to={m.to} className="group">
             <Card className="h-full transition group-hover:border-accent/60">

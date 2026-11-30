@@ -4,16 +4,21 @@ __pycache__/
 .venv/
 .pytest_cache/
 
-# Data (re-downloadable with scripts/build_dataset.py)
+# Data (re-downloadable with scripts/build_dataset.py) and your game recordings (data/game/)
 backend/data/
 
 # Node
 frontend/node_modules/
 frontend/dist/
+frontend/tsconfig.tsbuildinfo
 
 # Editors / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+*.log
+
+# Secrets (API keys)
 .env
+.env.*

@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.live.service import service as live_service
 from app.main import app as api
 from app.main import start_warmup
 
@@ -26,6 +27,7 @@ DIST = Path(os.environ.get("PITWALL_DIST", Path(__file__).resolve().parents[2] /
 async def lifespan(_app):
     start_warmup()   # a mounted app's own startup doesn't run, so do it here
     yield
+    live_service.stop()
 
 
 app = FastAPI(title="PitWall AI", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)

@@ -4,7 +4,7 @@ import { Chart } from "../components/Chart";
 import { SessionPicker } from "../components/SessionPicker";
 import { Card, CompoundDot, ErrorBox, Field, FileInput, Loading, Recommendations, StintBar, Tabs } from "../components/ui";
 import {
-  COMPOUND_COLOR, COMPOUNDS, getJSON, postForm, postJSON,
+  COMPOUND_COLOR, COMPOUNDS, DEMO, DEMO_MISSING, demoHas, getJSON, postForm, postJSON,
   type Compound, type SessionSel, type Stint, type Strategy, type StrategyResult,
 } from "../lib/api";
 import { readNum, readSessionSel, readStr, sessionSelParams, useInitialParams, useUrlSync } from "../lib/urlState";
@@ -66,10 +66,13 @@ export default function TyreStrategy() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta.data]);
 
-  const body = {
-    ...p, max_stops: maxStops, pit_loss: pitLoss ? +pitLoss : null,
-    current: mode === "live" ? { laps_completed: live.laps_completed, compound: live.compound, tyre_age: live.tyre_age, used_compounds: Array.from(new Set([...live.used, live.compound])), sc_now: live.sc_now } : null,
-  };
+  const liveState = { laps_completed: live.laps_completed, compound: live.compound, tyre_age: live.tyre_age, used_compounds: Array.from(new Set([...live.used, live.compound])), sc_now: live.sc_now };
+  const bodyFor = (m: "plan" | "live") => ({ ...p, max_stops: maxStops, pit_loss: pitLoss ? +pitLoss : null, current: m === "live" ? liveState : null });
+  const body = bodyFor(mode);
+  // Static demo: saved plans are each circuit's defaults, a loaded race's settings, and live
+  // mode at a few circuits.
+  const planSaved = demoHas("POST", "/tyres/strategy", body);
+  const liveSaved = demoHas("POST", "/tyres/strategy", bodyFor("live"));
   const strategy = useMutation({ mutationFn: () => postJSON<StrategyResult>("/tyres/strategy", body) });
   const deg = useMutation({ mutationFn: () => postJSON<Degradation>("/tyres/degradation", { ...p, max_life: Math.min(60, Math.max(30, p.total_laps)) }) });
   const raceQ = useMutation({ mutationFn: () => getJSON<RaceResp>(`/tyres/race/${race.year}/${race.round}`) });
@@ -134,7 +137,7 @@ export default function TyreStrategy() {
                 {meta.data!.circuits.map((c) => <option key={c.name}>{c.name}</option>)}
               </select>
             </Field>
-            <div className="grid grid-cols-2 gap-3">
+            <fieldset className="grid min-w-0 grid-cols-2 gap-3" disabled={DEMO}>
               <Field label="Race laps"><input className="input" type="number" value={p.total_laps} onChange={(e) => setP({ ...p, total_laps: +e.target.value })} /></Field>
               <Field label="Season"><input className="input" type="number" value={p.season} onChange={(e) => setP({ ...p, season: +e.target.value })} /></Field>
               <Field label="Track °C"><input className="input" type="number" value={p.track_temp} onChange={(e) => setP({ ...p, track_temp: +e.target.value })} /></Field>
@@ -145,12 +148,15 @@ export default function TyreStrategy() {
               <Field label="Max stops">
                 <select className="input" value={maxStops} onChange={(e) => setMaxStops(+e.target.value)}>{[1, 2, 3].map((n) => <option key={n}>{n}</option>)}</select>
               </Field>
-            </div>
+            </fieldset>
+            {DEMO && <p className="text-xs text-muted">In the static demo these follow the circuit, or the race you load.</p>}
             <div className="border-t border-edge pt-3">
-              <Tabs label="Mode" value={mode} onChange={setMode} options={[{ value: "plan", label: "Pre-race plan" }, { value: "live", label: "Live: box or stay out?" }]} />
+              <Tabs label="Mode" value={mode} onChange={setMode} options={[{ value: "plan", label: "Pre-race plan" },
+                { value: "live", label: "Live: box or stay out?", disabled: !liveSaved && mode !== "live", title: liveSaved ? undefined : "In the static demo, live mode is saved for Sakhir and Silverstone" }]} />
               {mode === "live" && <LiveControls live={live} setLive={setLive} totalLaps={p.total_laps} scLoss={scLoss} />}
             </div>
-            <button className="btn w-full" onClick={run} disabled={strategy.isPending}>{strategy.isPending ? "Optimising…" : "Recommend strategy"}</button>
+            <button className="btn w-full" onClick={run} disabled={strategy.isPending || !planSaved}>{strategy.isPending ? "Optimising…" : "Recommend strategy"}</button>
+            {!planSaved && !strategy.error && <p className="text-xs text-amber-300">{DEMO_MISSING}</p>}
             {meta.data?.metrics?.cross_validation && (
               <p className="text-xs leading-relaxed text-muted">
                 Model MAE {meta.data.metrics.cross_validation.lightgbm.toFixed(3)} s/lap (GroupKFold by race) on {meta.data.metrics.clean_laps.toLocaleString()} clean laps from {meta.data.metrics.races} races.
@@ -165,7 +171,9 @@ export default function TyreStrategy() {
           {tab === "race" && (
             <Card title="Compare with a real race" subtitle="Loads the race, fills the parameters, and shows what the top 10 actually did next to the model's plan, with the model's verdict on each.">
               <SessionPicker value={race} onChange={(v) => { setRace(v); setRaceShown(false); }} showDriver={false} sessions={["R"]} compact />
-              <button className="btn mt-3" disabled={!race.round || raceQ.isPending} onClick={loadRace}>{raceQ.isPending ? "Loading race (first time ~20 s)…" : "Load race"}</button>
+              <button className="btn mt-3" disabled={!race.round || raceQ.isPending || !demoHas("GET", `/tyres/race/${race.year}/${race.round}`)} onClick={loadRace}>
+                {raceQ.isPending ? "Loading race (first time ~20 s)…" : "Load race"}
+              </button>
               <div className="mt-4"><ErrorBox error={raceQ.error} />{raceQ.isPending && <Loading activity text="Loading the race…" />}{raceQ.data && !raceQ.isPending && <RaceView r={raceQ.data} />}</div>
             </Card>
           )}
@@ -193,7 +201,7 @@ function LiveControls({ live, setLive, totalLaps, scLoss }: { live: Live; setLiv
         <input type="range" min={1} max={totalLaps - 1} value={lap} aria-label="Laps completed"
           onChange={(e) => { const v = +e.target.value; setLive({ ...live, laps_completed: v, tyre_age: Math.max(0, live.tyre_age + v - lap) }); }} />
       </label>
-      <div className="grid grid-cols-2 gap-3">
+      <fieldset className="grid min-w-0 grid-cols-2 gap-3" disabled={DEMO}>
         <Field label="Laps completed"><input className="input" type="number" value={live.laps_completed} onChange={(e) => setLive({ ...live, laps_completed: +e.target.value })} /></Field>
         <Field label="Tyre age (laps)"><input className="input" type="number" value={live.tyre_age} onChange={(e) => setLive({ ...live, tyre_age: +e.target.value })} /></Field>
         <Field label="Current tyre">
@@ -209,7 +217,8 @@ function LiveControls({ live, setLive, totalLaps, scLoss }: { live: Live; setLiv
             ))}
           </div>
         </Field>
-      </div>
+      </fieldset>
+      {DEMO && <p className="text-xs text-muted">In the static demo, move the slider or call a safety car; the rest is fixed.</p>}
       <button type="button" aria-pressed={live.sc_now} onClick={() => setLive({ ...live, sc_now: !live.sc_now })}
         className={`btn w-full ${live.sc_now ? "!bg-amber-500 !text-black" : "btn-ghost"}`}>
         {live.sc_now ? "Safety car / VSC out now (tap to clear)" : "Safety car / VSC now?"}

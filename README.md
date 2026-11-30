@@ -1,15 +1,28 @@
 # PitWall AI: an AI race engineer for Formula 1
 
-PitWall AI is a full-stack machine-learning web app. You load any F1 session from 2023–2026
-(or upload your own laps), and it recommends:
+[![CI](https://github.com/ariel54467/F1-Machine-Learning/actions/workflows/ci.yml/badge.svg)](https://github.com/ariel54467/F1-Machine-Learning/actions/workflows/ci.yml)
+[![Demo](https://img.shields.io/badge/demo-try%20it%20in%20your%20browser-e10600)](https://ariel54467.github.io/F1-Machine-Learning/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+PitWall AI is a full-stack machine-learning web app with two sides.
+
+**While you drive the EA SPORTS F1 game, it's your race engineer.** It reads the game's telemetry live and calls your pit stops, team orders, tyres, brakes, fuel and weather over the radio, with a voice.
+Talk back ("box this lap for softs", "can we go to the end?", "what's the gap behind?") and it answers and changes the plan.
+Add an Anthropic API key and it becomes an AI engineer (Claude) that you can talk to about anything in your race. [More below](#live-race-engineer).
+
+![Talking to the live race engineer](docs/img/live_hero.png)
+<sub>The live engineer during a simulated race (<a href="backend/scripts/fake_game.py"><code>scripts/fake_game.py</code></a>), answering the driver.</sub>
+
+**For real Formula 1,** load any session from 2023–2026 (or upload your own laps), and it recommends:
 
 - **Tyre strategy.** A gradient-boosted degradation model predicts how much each lap on a tyre costs. An exhaustive optimiser then finds the fastest 1–3 stop plan and the pit window, tests it against simulated safety cars, and answers "box now or stay out?" mid-race, including when a safety car comes out.
 - **Braking and throttle technique.** It compares a lap with a reference corner by corner (braking point, apex speed, throttle pick-up, coasting) and uses **SHAP** to explain where the time goes.
 - **ERS (hybrid energy) usage.** A physics model plus a **linear program** decides where to deploy and harvest battery energy under the 2022–25 or 2026 rules, or under rules you make up.
 
-> Backend: Python, FastAPI, LightGBM, SHAP, SciPy/HiGHS · Frontend: React, TypeScript, Vite, Tailwind, Plotly · Data: [OpenF1](https://openf1.org)
+> Backend: Python, FastAPI, LightGBM, SHAP, SciPy/HiGHS, Claude API · Frontend: React, TypeScript, Vite, Tailwind, Plotly, Web Speech API · Data: [OpenF1](https://openf1.org) and the F1 game's UDP telemetry
 
-**[Try the demo](https://ariel54467.github.io/F1-Machine-Learning/)** in your browser, no install needed. It replays saved results from the real models for a set of examples: every driver of the 2026 British GP qualifying in the coach, each circuit's tyre plan, live mode, and every 2026 race in the race comparison. [Run it locally](#running-it-locally) to analyse any session or upload your own laps.
+**[Try the demo](https://ariel54467.github.io/F1-Machine-Learning/)** in your browser, no install needed. It replays saved results from the real models for a set of examples: every driver of the 2026 British GP qualifying in the coach, each circuit's tyre plan, the tyre page's live mode, and every 2026 race in the race comparison.
+The live engineer needs the game (or the simulated race), so it isn't in the demo. [Run it locally](#running-it-locally) for that, to analyse any session, or to upload your own laps.
 
 ![PitWall AI driving coach](docs/img/hero.png)
 
@@ -21,15 +34,19 @@ PitWall AI is a full-stack machine-learning web app. You load any F1 session fro
 - [Results](#results)
 - [Screenshots](#screenshots)
 - [Running it locally](#running-it-locally)
+- [Live race engineer](#live-race-engineer)
 - [API](#api)
 - [Project structure](#project-structure)
 - [Limitations and honest notes](#limitations-and-honest-notes)
 - [Ideas for future work](#ideas-for-future-work)
+- [Contributing](#contributing)
+- [License and disclaimer](#license-and-disclaimer)
 
 ## What it does
 
 | Page | Input | Output |
 |---|---|---|
+| **Live engineer** | the EA SPORTS F1 game (F1 23/24/25) while you drive, over UDP | radio calls (with a voice) for the pit strategy, team orders and the title fight, tyres, brakes, fuel, damage and weather; an engineer you can talk to, who answers and changes the plan (an AI engineer with an Anthropic API key); every lap coached against your best; live gap to your best lap; every lap saved with all of the game's channels |
 | **Tyre strategy** | circuit, race length, temperatures (or "load a real race") | degradation curves with uncertainty bands, top strategies (plans that differ only in compound order share a row), pit-window chart, safety-car simulation, live "box / extend" call with a "safety car now" button, comparison with what the top 10 actually did and what each of their strategies cost |
 | **Upload stints** | CSV of your laps (lap, compound, tyre life, lap time) | your degradation vs typical (robust Theil–Sen slope), plus a strategy re-optimised with *your* degradation |
 | **Driving coach** | any real lap, or your own telemetry CSV | gap trace, speed/throttle/brake overlay, track map coloured by time lost, how the gap builds up corner by corner, ranked tips with SHAP attributions; click a corner anywhere to zoom in on it |
@@ -227,6 +244,8 @@ It recovers 7.88 MJ (under the 8.5 MJ limit), 5.79 MJ of it by super-clipping at
 | **Driving coach** | **ERS** |
 | ![Driving coach](docs/img/screen_coach.png) | ![ERS](docs/img/screen_ers.png) |
 
+The whole [Live engineer page](docs/img/screen_live.png) during a simulated race: the radio, the strategy (here with the driver's own call), the team, tyre and brake temperatures, and this lap against your best.
+
 Screenshots are generated by [`backend/scripts/screenshots.py`](backend/scripts/screenshots.py), a Playwright script that also works as an end-to-end UI smoke test.
 It opens each view through its shareable link, fails on any JavaScript or console error, and `--out <folder>` keeps a smoke run from overwriting `docs/img`.
 It uses Playwright's Chromium if installed and otherwise falls back to Edge or Chrome.
@@ -281,6 +300,73 @@ The [`Dockerfile`](Dockerfile) packages exactly that (`docker build -t pitwall-a
 `python -m scripts.check_demo` then clicks through the built demo in a browser: every one-click example, every saved driver, circuit and race, live mode, and the "not in this demo" messages.
 On every push to `main`, [a workflow](.github/workflows/pages.yml) builds the demo, runs that check, and publishes it to GitHub Pages. To turn it on once, go to the repository's Settings → Pages and set the source to "GitHub Actions".
 
+## Live race engineer
+
+Open **Live engineer** while the game runs, and it acts as your pit wall. The server listens for the game's UDP telemetry, so no other app is needed in between.
+
+![The Live engineer page during a simulated race](docs/img/screen_live.png)
+
+**Connect the game.** In Settings → Telemetry Settings, set UDP Telemetry on, Broadcast Mode off, IP `127.0.0.1` (or this PC's IP for a console), port `20777`, send rate 20–60 Hz, and the newest UDP format. Then drive.
+No game to hand? `python -m scripts.fake_game --speed 8` (in `backend/`) sends a made-up race in the F1 25 format. It includes a teammate battle, a safety car, lock-ups, tyre wear and rain in the forecast.
+
+**What the engineer does**
+- **Strategy, re-planned every lap and at every safety car.** It runs the same optimiser as the Tyre strategy page, but from where you are: laps done, your tyres and compounds used, and whether a safety car is out (a stop then costs less).
+  Your degradation is measured from your own green-flag laps, fuel-corrected with the fuel the game says is on board.
+  The game's tyre wear % caps how long each set can run: the plan ends a stint before the worst tyre reaches 75%, using the wear rate you're actually seeing.
+  The minimum stint scales with race length, so shorter game races work too.
+  The calls: "Plan: box on lap 9 for HARD", "Box this lap", "Box, box" in the last quarter of the lap, plan changes with the reason, "stay out to the flag".
+- **Team strategy.** The game says who your teammate is, where every car is, and their gaps, tyres, stops and lap times.
+  The pit wall gives team orders by priority (Constructors', your title, or your teammate's title):
+  - let a quicker teammate through to attack the car ahead
+  - hold position when both cars are in the points and nobody is near
+  - defend to protect your teammate's place
+  - stay out a lap rather than wait behind your teammate in the box when that's cheaper (about 4 s)
+  - cover the undercut when the car behind pits
+
+  The game doesn't send championship standings, so you enter them once on the page. The engineer then works out the points as they stand, and the drivers' and constructors' gaps to the rivals you pick.
+- **Coaching after every lap**, against your best lap of the session. It uses the Driving coach's corner-by-corner SHAP analysis, plus what only the game's data shows:
+  - lock-ups (front wheel slip under braking)
+  - wheelspin (rear slip on the throttle)
+  - running off track (two wheels on grass or gravel)
+  - braking too softly (analog brake pressure)
+  - tyres overheating or cold (core temperatures), and brakes overheating
+
+  It also adds up your best corners into an ideal lap. Click any lap in the table for the full corner-by-corner view.
+- **Race control.** It calls safety cars and VSCs, yellow and blue flags, penalties and track-limit warnings, retirements, the fastest lap, rain in the forecast (and slicks in the wet), wing damage, fuel margin, battery, and drivers in DRS range with their tyres.
+
+**The engineer's voice.** Calls come over the radio, read out by the browser's speech synthesis between radio beeps. Choose urgent calls only, key calls (urgent and advice, the default) or everything.
+Urgent calls cut in, routine ones are skipped when the radio is busy, and stale ones are dropped. You can pick the voice, speed and volume; Microsoft Edge's "Natural" voices sound the most human.
+Keep the tab open behind the game: the radio feed is polled from a web worker, so the voice keeps up even when the browser slows a hidden tab's timers. Browsers only allow sound after one click on the page.
+
+**Talk to the engineer.** Press **Talk** (or hold `T` on the page), say what you want, and the engineer answers on the radio. You can also type, or switch on **Open mic** to talk without pressing anything.
+The browser turns your voice into text: Chrome and Edge do this through their own online speech service (Google's or Microsoft's); Firefox can't, so type there.
+While you talk the engineer stops and waits, like a real radio channel. An urgent call it was making is said again afterwards. With an open mic, lines that match what the engineer just said are ignored, so it doesn't answer its own voice coming out of speakers.
+- **The AI engineer** answers when an Anthropic API key is set. It is Claude, given the whole race as the pit wall sees it with every line you say: the plan and plan B, gaps, tyres and temperatures, pace, fuel, weather, damage, the running order, the team and the championship, and the calls made since you last spoke.
+  It remembers the conversation through the session ("and the car behind?"), and talks about anything: the race, your driving, the title fight.
+  It can also change things for you: the pit plan ("box this lap", "softs next", "can we go to the end?", "let's go long", "stay out", "back to the plan") and the radio ("quiet please", "no more coaching").
+  Plan changes go through the strategy model, which re-plans around your wish and says when it can't be done (for example, the tyres won't last to the flag). The engineer may tell you a wish is a bad idea, but it's your race.
+  Your wishes hold until your next stop. The Strategy card marks the plan as **your call**.
+- **Without a key, a basic engineer** understands the usual lines in plain words: the plan changes above, questions about the gap, tyres, pace, fuel, weather or team, "say again", and the radio commands.
+
+To switch the AI engineer on, get an API key at [console.anthropic.com](https://console.anthropic.com/). It's paid per use; a race of talking usually costs well under a dollar with the default model. Then run this once in PowerShell, open a new PowerShell window, and start `dev.ps1` again:
+```powershell
+setx ANTHROPIC_API_KEY "your-key"
+```
+With the AI on, your words and the race state are sent to Anthropic's API.
+
+Optional settings (environment variables):
+- `PITWALL_AI_MODEL`: default `claude-opus-5-5`. `claude-haiku-5-5` answers faster and costs far less.
+- `PITWALL_AI_EFFORT`: default `low`, for quick replies.
+- `PITWALL_AI=off`: use the basic engineer even with a key.
+
+If the API can't be reached, the basic engineer answers instead, and the page says so.
+
+**Ask from the page or your wheel.** Quick-question buttons ask for the plan, the gaps ahead and behind, tyres, pace, fuel and battery, weather, the team picture, a repeat of the last call, or quiet (urgent calls only). To ask while you drive, map spare wheel buttons to **UDP Action 1–9** in the game's controls settings, in that order, and **UDP Action 10** to push to talk. The game sends those presses with the telemetry and the engineer answers on the radio. Allow the microphone on the page once (press Talk) before relying on the wheel button.
+
+**Pit board view** shows the essentials in big type (lap, position, gaps, delta, the box call, the last call, tyre wear) for a second screen or a tablet next to the wheel.
+Every lap is also saved to `backend/data/game/` as a CSV. Besides the columns the other pages read, it keeps every channel of your car: brake pressure, steering, RPM, DRS, tyre surface and core temperatures, brake temperatures, tyre pressures, the surface under each wheel, wheel slip, g-forces, battery and fuel.
+`python -m scripts.record_game` still records the same files without the web app.
+
 ## API
 
 Interactive docs at `http://127.0.0.1:8000/docs`.
@@ -299,6 +385,11 @@ Interactive docs at `http://127.0.0.1:8000/docs`.
 | POST | `/telemetry/compare` · `/telemetry/compare-upload` | driving coach |
 | POST | `/ers/optimise` · `/ers/optimise-upload` | ERS optimiser (optional `overrides` for "what if" rules) |
 | GET/POST | `/upload/template/{kind}` · `/upload/validate` | CSV templates and validation |
+| POST | `/live/start` · `/live/stop` | listen to the F1 game's UDP telemetry (port, default 20777) |
+| GET | `/live/state?since=` · `/live/trace` · `/live/laps/{n}` | live engineer: car, cars, strategy, laps and radio messages · current lap vs best · one lap vs your best |
+| GET/PUT | `/live/team` | who the team races for, and the championship standings |
+| GET · POST | `/live/radio?since=` · `/live/ask` | radio messages only (the voice's feed) · ask the engineer (plan, gaps, tyres, pace, fuel, weather, team, repeat, quiet, talk) |
+| POST | `/live/say` | talk to the engineer in your own words (`text`, `source`: voice, typed or open_mic): what you said and its reply, both also on the radio |
 | GET | `/health` · `/metrics` · `/status` | models present · headline accuracy · what is being downloaded from OpenF1 |
 
 If OpenF1 is down or rate-limiting, endpoints answer 503 with a plain message instead of a misleading 404.
@@ -310,17 +401,24 @@ backend/
   app/
     data/      openf1.py (API client) · loader.py (sessions, laps, telemetry) · features.py · uploads.py · schemas.py
     ml/        tyre_model.py · strategy.py · corners.py · corner_model.py · ers.py
-    api/       sessions · tyres · telemetry · ers · upload  (FastAPI routers)
+    live/      game.py (the F1 game's UDP packets) · engineer.py (radio calls, strategy, coaching) · team.py
+               (team orders, points) · coach.py (game laps: lock-ups, wheelspin, temperatures) · answers.py (what
+               the engineer answers when you ask, and the wheel's UDP Action buttons) · talk.py (talking to the
+               engineer: the AI engineer with Claude, and the basic one) · service.py (listener)
+    api/       sessions · tyres · telemetry · ers · upload · live  (FastAPI routers)
     main.py    app + CORS + /health, /metrics, /status
     server.py  production: API under /api + the built website, one process
   scripts/     build_dataset.py · train_tyre_model.py · train_corner_model.py · screenshots.py
+               record_game.py (record the F1 game) · fake_game.py (a made-up race to try the live engineer)
                build_demo.py · check_demo.py (record and check the static demo)
   models/      trained models, metrics.json, strategy_backtest.csv
   tests/       pytest suite (synthetic laps, strategy, safety cars, corner features, ERS limits, uploads, API)
 frontend/
-  src/pages/   Home · TyreStrategy · DrivingCoach · Ers · Upload  (each loaded on first visit)
+  src/pages/   Home · Live · TyreStrategy · DrivingCoach · Ers · Upload  (each loaded on first visit)
   src/components/  SessionPicker · Chart (Plotly, loaded lazily) · ui
   src/lib/     api.ts (API client, and the static demo's saved answers) · urlState.ts (settings in the address bar)
+               radio.ts (the engineer's voice: queue, radio beeps, voices) · radioWorker.ts (the radio feed)
+               mic.ts (your voice: push to talk and open mic, with the browser's speech recognition)
   demo/        saved API answers for the static demo (written by build_demo.py)
 docs/img/      figures generated by the training scripts and screenshots.py
 Dockerfile · .github/workflows/ci.yml, pages.yml (demo site) · dev.ps1
@@ -343,10 +441,31 @@ Dockerfile · .github/workflows/ci.yml, pages.yml (demo site) · dev.ps1
 - **A stop under a safety car is cheaper only briefly.** The measured saving (27% of the pit loss under a safety car) is smaller than the common rule of thumb of half, because it is only available in the first laps.
 - **The data has gaps.** OpenF1 covers 2023 onwards. Its car data has dropouts in some sessions (detected and skipped, see the telemetry check), and 2025 Baku qualifying has no lap data.
 - **Engineering note.** On Windows, SciPy's bundled HiGHS solver crashes the process when a thread that has run a solve exits. Web-server worker pools do exactly that, so every ERS solve runs on one long-lived thread (`ers.py`).
+- **The live engineer models a game with a model of real F1.** The tyre model learned real races, and your measured degradation and the game's tyre wear adjust it to your car and settings.
+  It still can't know the game's exact tyre physics. The 75% wear limit, the stacking cost and the temperature windows are rules of thumb (constants in `app/live/`).
+  Team orders are advice to you: the game's AI teammate doesn't hear them.
+  The AI engineer only knows what the race state tells it, and is told not to invent figures, but it can still get things wrong. The plan it sets is checked by the strategy model.
+  Corners on game laps are found from the speed trace, so C1, C2… can differ from a circuit's official turn numbers.
 - **Data:** OpenF1 is unofficial and not associated with Formula 1. This project is for education and portfolio purposes.
 
 ## Ideas for future work
 - Model the undercut against a specific rival using gap data, instead of a penalty that bends plan shapes.
 - Add team and car features, and Pirelli C-compound mapping per event (2026 compound pace didn't carry over from earlier seasons).
 - Reactive strategy under safety cars beyond the first two laps, e.g. extra opportunistic stops.
-- An LLM "race engineer radio" that turns the structured findings into short messages.
+- Compare live game laps with a real F1 lap at the same circuit, and use the game's extra channels (temperatures, slip) in the Driving coach for uploaded laps too.
+- A packaged Windows app, so the live engineer runs without installing Python or Node.
+- Speech recognition that runs on your PC (for example Whisper), so your voice never leaves it.
+- Let the AI engineer use the corner-by-corner coaching, so it can answer "where am I losing time?" in detail.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+If the live engineer gets something wrong in your race, [open an issue](https://github.com/ariel54467/F1-Machine-Learning/issues/new/choose): the form asks for what helps most (the game, your telemetry settings and what the engineer said).
+
+## License and disclaimer
+
+[MIT](LICENSE).
+
+PitWall AI is an independent fan project. It isn't affiliated with, or endorsed by, Formula 1, the FIA, Electronic Arts or Codemasters.
+F1 and FORMULA 1 are trademarks of Formula One Licensing B.V., and EA SPORTS is a trademark of Electronic Arts Inc.; they're used here only to say what the app works with.
+Race data comes from [OpenF1](https://openf1.org), which is unofficial and not associated with Formula 1.
