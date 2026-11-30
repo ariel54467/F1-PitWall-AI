@@ -1,8 +1,8 @@
 """Check the static demo build like a visitor would, served the way GitHub Pages serves it.
 
 Each one-click demo must work, and so must the choices the demo claims to cover (any driver of
-the demo session, any circuit, live mode, any race of the season). Things outside it must say
-so instead of failing silently. Build first (frontend/: `npm run build:demo`, with DEMO_BASE set
+the demo session, any circuit, live mode, any race of the season). Things outside it must be
+greyed out as "(not in demo)", or say so when a link asks for them, instead of failing silently. Build first (frontend/: `npm run build:demo`, with DEMO_BASE set
 to test a sub-path), then from backend/:
 
     python -m scripts.check_demo [--base /F1-Machine-Learning/] [--dist ../frontend/dist]
@@ -136,13 +136,20 @@ def run(dist: Path, base: str, port: int) -> int:
             expect(page.get_by_text("This is the session's fastest lap")).to_be_visible()
             expect(page.get_by_text("LEC (reference)", exact=True)).to_be_visible()
 
+        def not_in_demo(option) -> None:
+            expect(option).to_be_disabled()
+            expect(option).to_contain_text("(not in demo)")
+
         def coach_not_saved():
-            analyse("VER", ref="RUS")
+            # A comparison the demo doesn't have is greyed out, and a link that asks for it says so.
+            driver_select().select_option("VER")
+            not_in_demo(page.get_by_role("combobox", name=re.compile(r"^Reference driver\b")).locator("option[value='RUS']"))
+            page.goto(root + "coach?year=2026&round=9&session=Q&driver=VER&ref_driver=RUS")
             expect(page.get_by_text(MISSING)).to_be_visible()
+            expect(page.get_by_role("button", name="Analyse lap")).to_be_disabled()
 
         def coach_other_year():
-            page.get_by_label("Season").select_option("2025")
-            expect(page.get_by_text(MISSING)).to_be_visible()
+            not_in_demo(page.get_by_label("Season").locator("option[value='2025']"))
 
         def race_demo():
             open_demo("Model vs the real race")
@@ -207,11 +214,10 @@ def run(dist: Path, base: str, port: int) -> int:
             no_missing(page)
 
         def ers_custom_rules():
+            # New rules need the server to optimise: the demo turns the knobs off and says why.
             page.get_by_text("What if the rules were different?").click()
-            page.get_by_role("slider", name="MGU-K power").focus()
-            page.keyboard.press("ArrowRight")
-            page.get_by_role("button", name="Optimise ERS").click()
-            expect(page.get_by_text(MISSING)).to_be_visible()
+            expect(page.get_by_text("so these are off in the static demo")).to_be_visible()
+            expect(page.get_by_role("slider", name="MGU-K power")).to_be_disabled()
 
         def upload():
             page.goto(root + "upload")
@@ -247,12 +253,13 @@ def run(dist: Path, base: str, port: int) -> int:
         for name, fn in [
             ("home page", home), ("coach demo link", coach_demo), ("coach: every driver", coach_every_driver),
             ("coach: pole lap gets the next driver as reference", coach_pole),
-            ("coach: unsaved comparison says so", coach_not_saved), ("coach: unsaved season says so", coach_other_year),
+            ("coach: unsaved comparison greyed out, its link says so", coach_not_saved),
+            ("coach: unsaved season greyed out", coach_other_year),
             ("race demo link", race_demo), ("race comparison: every race", every_race),
             ("live mode at Sakhir", lambda: live("tyres")),
             ("live mode after the race demo", lambda: live("tyres?circuit=Silverstone&tab=race&ryear=2026&rround=9&go=1")),
             ("every circuit's plan", every_circuit), ("ERS demo link, other modes and rules", ers_demo),
-            ("ERS: custom rules say so", ers_custom_rules), ("upload page", upload),
+            ("ERS: custom rules off, and it says so", ers_custom_rules), ("upload page", upload),
             ("deep links", deep_links), ("phone width", phone),
         ]:
             check(name, fn)
