@@ -4,14 +4,16 @@ The demo build of the website (`npm run build:demo`) reads these files instead o
 server, so it can be hosted as plain files, e.g. on GitHub Pages. It covers the one-click demos
 and the choices around them (keep the banner in frontend/src/App.tsx in step with this list):
 
-* Driving coach and ERS: every driver of the 2026 British GP qualifying (DEMO_QUALI), the ERS
-  plan of its fastest lap under both rule sets, in race and qualifying mode;
+* Driving coach and ERS: every qualifying session of YEAR, with every driver's fastest lap in
+  the coach and the ERS plan of the session's fastest lap under both rule sets, in race and
+  qualifying mode (the pages open on DEMO_QUALI);
 * Tyre strategy: each circuit's pre-race plan with its default settings, live mode (lap slider
   and safety-car button) at LIVE_CIRCUITS and after loading the LIVE_RACES, and every completed
   race of YEAR in "Compare with a real race".
 
-Anything else gets a "not in this demo" message. Run from backend/ (uses the OpenF1 cache, or
-downloads what is missing; about 5 minutes when cached):
+In the demo the pages grey out every choice that isn't saved; a link to one gets a "not in this
+demo" message. Run from backend/ (uses the OpenF1 cache, or downloads what is missing; about
+10 minutes when cached):
 
     python -m scripts.build_demo [--out ../frontend/demo]
 """
@@ -23,6 +25,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -152,18 +155,21 @@ def record(rec: Recorder) -> None:
     for r in sorted(set(rounds) | {rnd}):   # each weekend's sessions, for the pickers
         rec.get(f"/sessions/{YEAR}/{r}")
 
-    # Driving coach: every driver's fastest lap against the session's best (the page's default).
-    drivers = rec.get(f"/sessions/{year}/{rnd}/{ses}/drivers") or []
-    print(f"coach: {len(drivers)} drivers", flush=True)
-    for d in drivers:
-        rec.get(f"/sessions/{year}/{rnd}/{ses}/laps?driver={d['driver']}")
-        rec.post("/telemetry/compare", {"year": year, "round": rnd, "session": ses, "driver": d["driver"], "lap": None,
-                                        "ref_driver": None, "ref_lap": None})
-    # ERS: the session's fastest lap, both rule sets, both modes.
-    for preset in ("2026", "2022-2025"):
-        for mode in ("race", "quali"):
-            rec.post("/ers/optimise", {"year": year, "round": rnd, "session": ses, "driver": None, "lap": None,
-                                       "preset": preset, "mode": mode, "overrides": None})
+    # Every qualifying session, the page's default one first. Driving coach: each driver's fastest
+    # lap against the session's best (the page's default reference). ERS: the session's fastest
+    # lap, both rule sets, both modes.
+    for r in [rnd] + [x for x in rounds if x != rnd]:
+        started = time.time()
+        drivers = rec.get(f"/sessions/{year}/{r}/{ses}/drivers") or []
+        for d in drivers:
+            rec.get(f"/sessions/{year}/{r}/{ses}/laps?driver={d['driver']}")
+            rec.post("/telemetry/compare", {"year": year, "round": r, "session": ses, "driver": d["driver"], "lap": None,
+                                            "ref_driver": None, "ref_lap": None})
+        for preset in ("2026", "2022-2025"):
+            for mode in ("race", "quali"):
+                rec.post("/ers/optimise", {"year": year, "round": r, "session": ses, "driver": None, "lap": None,
+                                           "preset": preset, "mode": mode, "overrides": None})
+        print(f"qualifying R{r}: {len(drivers)} drivers, {time.time() - started:.0f} s", flush=True)
 
     # Tyre strategy: each circuit as it opens, then live mode.
     circuits = {c["name"]: c for c in meta["circuits"]}
