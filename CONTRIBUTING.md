@@ -4,7 +4,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 ## Reporting a bug or asking for a feature
 
-[Open an issue](https://github.com/ariel54467/F1-Machine-Learning/issues/new/choose) and pick a form.
+[Open an issue](https://github.com/ariel54467/F1-PitWall-AI/issues/new/choose) and pick a form.
 For the live engineer, the most useful things to include are:
 
 - the game (F1 23, 24 or 25), and whether you play on PC or a console

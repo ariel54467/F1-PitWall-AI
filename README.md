@@ -1,7 +1,7 @@
 # PitWall AI: an AI race engineer for Formula 1
 
-[![CI](https://github.com/ariel54467/F1-Machine-Learning/actions/workflows/ci.yml/badge.svg)](https://github.com/ariel54467/F1-Machine-Learning/actions/workflows/ci.yml)
-[![Demo](https://img.shields.io/badge/demo-try%20it%20in%20your%20browser-e10600)](https://ariel54467.github.io/F1-Machine-Learning/)
+[![CI](https://github.com/ariel54467/F1-PitWall-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/ariel54467/F1-PitWall-AI/actions/workflows/ci.yml)
+[![Demo](https://img.shields.io/badge/demo-try%20it%20in%20your%20browser-e10600)](https://ariel54467.github.io/F1-PitWall-AI/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 PitWall AI is a full-stack machine-learning web app with two sides.
@@ -21,7 +21,7 @@ Add an Anthropic API key and it becomes an AI engineer (Claude) that you can tal
 
 > Backend: Python, FastAPI, LightGBM, SHAP, SciPy/HiGHS, Claude API · Frontend: React, TypeScript, Vite, Tailwind, Plotly, Web Speech API · Data: [OpenF1](https://openf1.org) and the F1 game's UDP telemetry
 
-**[Try the demo](https://ariel54467.github.io/F1-Machine-Learning/)** in your browser, no install needed. It replays saved results from the real models for a set of examples: every driver of the 2026 British GP qualifying in the coach, each circuit's tyre plan, the tyre page's live mode, and every 2026 race in the race comparison.
+**[Try the demo](https://ariel54467.github.io/F1-PitWall-AI/)** in your browser, no install needed. It replays saved results from the real models for a set of examples: every driver of the 2026 British GP qualifying in the coach, each circuit's tyre plan, the tyre page's live mode, and every 2026 race in the race comparison.
 The live engineer needs the game (or the simulated race), so it isn't in the demo. [Run it locally](#running-it-locally) for that, to analyse any session, or to upload your own laps.
 
 ![PitWall AI driving coach](docs/img/hero.png)
@@ -460,7 +460,7 @@ Dockerfile · .github/workflows/ci.yml, pages.yml (demo site) · dev.ps1
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
-If the live engineer gets something wrong in your race, [open an issue](https://github.com/ariel54467/F1-Machine-Learning/issues/new/choose): the form asks for what helps most (the game, your telemetry settings and what the engineer said).
+If the live engineer gets something wrong in your race, [open an issue](https://github.com/ariel54467/F1-PitWall-AI/issues/new/choose): the form asks for what helps most (the game, your telemetry settings and what the engineer said).
 
 ## License and disclaimer
 

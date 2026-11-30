@@ -5,7 +5,7 @@ the demo session, any circuit, live mode, any race of the season). Things outsid
 greyed out as "(not in demo)", or say so when a link asks for them, instead of failing silently. Build first (frontend/: `npm run build:demo`, with DEMO_BASE set
 to test a sub-path), then from backend/:
 
-    python -m scripts.check_demo [--base /F1-Machine-Learning/] [--dist ../frontend/dist]
+    python -m scripts.check_demo [--base /F1-PitWall-AI/] [--dist ../frontend/dist]
 
 Needs `pip install playwright` (and `playwright install chromium`, or an installed Edge/Chrome).
 """
