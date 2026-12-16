@@ -1,30 +1,27 @@
-# PitWall AI: an AI race engineer for Formula 1
+# PitWall AI · Formula 1 strategy and live telemetry
 
 [![CI](https://github.com/ariel54467/F1-PitWall-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/ariel54467/F1-PitWall-AI/actions/workflows/ci.yml)
-[![Demo](https://img.shields.io/badge/demo-try%20it%20in%20your%20browser-e10600)](https://ariel54467.github.io/F1-PitWall-AI/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-PitWall AI is a full-stack machine-learning web app with two sides.
+**Should I pit now or stay out?** PitWall AI compares tyre strategies using historical Formula 1 data. During an EA SPORTS F1 session, it reads live UDP telemetry and calls strategy changes over the radio.
 
-**While you drive the EA SPORTS F1 game, it's your race engineer.** It reads the game's telemetry live and calls your pit stops, team orders, tyres, brakes, fuel and weather over the radio, with a voice.
-Talk back ("box this lap for softs", "can we go to the end?", "what's the gap behind?") and it answers and changes the plan.
-Add an Anthropic API key and it becomes an AI engineer (Claude) that you can talk to about anything in your race. [More below](#live-race-engineer).
+**[Open the browser demo](https://ariel54467.github.io/F1-PitWall-AI/)** · [Run locally](#running-it-locally) · [See model results](#results) · [Explore the API](#api)
 
-![Talking to the live race engineer](docs/img/live_hero.png)
-<sub>The live engineer during a simulated race (<a href="backend/scripts/fake_game.py"><code>scripts/fake_game.py</code></a>), answering the driver.</sub>
-
-**For real Formula 1,** load any session from 2023–2026 (or upload your own laps), and it recommends:
-
-- **Tyre strategy.** A gradient-boosted degradation model predicts how much each lap on a tyre costs. An exhaustive optimiser then finds the fastest 1–3 stop plan and the pit window, tests it against simulated safety cars, and answers "box now or stay out?" mid-race, including when a safety car comes out.
-- **Braking and throttle technique.** It compares a lap with a reference corner by corner (braking point, apex speed, throttle pick-up, coasting) and uses **SHAP** to explain where the time goes.
-- **ERS (hybrid energy) usage.** A physics model plus a **linear program** decides where to deploy and harvest battery energy under the 2022–25 or 2026 rules, or under rules you make up.
-
-> Backend: Python, FastAPI, LightGBM, SHAP, SciPy/HiGHS, Claude API · Frontend: React, TypeScript, Vite, Tailwind, Plotly, Web Speech API · Data: [OpenF1](https://openf1.org) and the F1 game's UDP telemetry
-
-**[Try the demo](https://ariel54467.github.io/F1-PitWall-AI/)** in your browser, no install needed. It replays saved results from the real models for a set of examples: every driver of the 2026 British GP qualifying in the coach, each circuit's tyre plan, the tyre page's live mode, and every 2026 race in the race comparison.
-The live engineer needs the game (or the simulated race), so it isn't in the demo. [Run it locally](#running-it-locally) for that, to analyse any session, or to upload your own laps.
+In the demo, open **Driving coach** and compare a British GP qualifying lap with the reference lap. Select a corner to see where the gap opens. The demo replays saved model outputs. For live radio, new sessions or CSV uploads, run the app locally. A [race simulator](backend/scripts/fake_game.py) lets you try the [live engineer](#live-race-engineer) without the game.
 
 ![PitWall AI driving coach](docs/img/hero.png)
+
+## From lap data to a pit call
+
+1. **Estimate tyre pace.** The [LightGBM model](backend/app/ml/tyre_model.py) estimates how much time a tyre costs per lap. Trained on 2023–2025 data and tested on 2026 races, it achieved **0.639 s mean absolute error per lap**, compared with **0.676 s** for a linear model per compound. [View the recorded metrics](backend/models/metrics.json).
+2. **Compare pit windows.** The [strategy simulator](backend/app/ml/strategy.py) precomputes stint costs by starting lap and length. It can then compare compound orders and pit laps while accounting for pit time, tyre limits and safety cars.
+3. **Update the plan.** The [telemetry decoder](backend/app/live/game.py) tracks the current session. Ask “Can we go to the end?” or request a pit stop by voice. An optional Anthropic API key enables conversations with Claude.
+
+The [driving coach](#how-it-works) uses SHAP to explain differences between laps. A separate [energy simulator](backend/app/ml/ers.py) uses linear programming to plan where to deploy and recover battery energy.
+
+**Stack** · Python, FastAPI, LightGBM, SHAP, SciPy/HiGHS, React, TypeScript, Vite, Tailwind, Plotly, Web Speech API and [OpenF1](https://openf1.org)
+
+![The live engineer answering the driver during a simulated race](docs/img/live_hero.png)
 
 ---
 
