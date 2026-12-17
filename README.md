@@ -148,6 +148,8 @@ Real ERS data is not public, so [`ers.py`](backend/app/ml/ers.py) solves the pro
 
 ## Results
 
+**How to read the numbers.** The 2026 holdout measures how closely the model predicts tyre pace on unseen races. The improvement over the per-compound linear baseline is about **37 milliseconds per lap** in mean absolute error. That figure measures prediction accuracy. Estimating race time saved by a pit call would require comparing the outcomes of alternative strategies.
+
 All numbers are produced by `scripts/train_tyre_model.py` and `scripts/train_corner_model.py`, and stored in [`backend/models/metrics.json`](backend/models/metrics.json).
 
 ### Tyre degradation model
